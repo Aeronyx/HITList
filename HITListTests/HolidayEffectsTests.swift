@@ -260,14 +260,92 @@ final class HolidayEffectsTests: XCTestCase {
         return stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] > 20 }.count
     }
 
-    func testEveryBurstDrawsAtTheCheckbox() throws {
+    /// Where a particle's layer is at a moment, as Core Animation goes from one of the places it was given to the next: straight.
+    private func place(of layer: CALayer, at time: CFTimeInterval) throws -> (transform: CGAffineTransform, opacity: CGFloat)? {
+        let way = try XCTUnwrap(layer.animation(forKey: "way") as? CAAnimationGroup), passed = (time - way.beginTime) / way.duration
+        guard (0...1).contains(passed) else { return nil }
+        let moves = try XCTUnwrap(way.animations?.first as? CAKeyframeAnimation), fades = try XCTUnwrap(way.animations?.last as? CAKeyframeAnimation)
+        let places = try XCTUnwrap(moves.values as? [NSValue]).map { CATransform3DGetAffineTransform($0.caTransform3DValue) }, opacities = try XCTUnwrap(fades.values as? [NSNumber]).map(\.doubleValue)
+        XCTAssertEqual(places.count, opacities.count)
+        let at = passed * Double(places.count - 1), from = min(Int(at), places.count - 2), share = CGFloat(at) - CGFloat(from), a = places[from], b = places[from + 1]
+        func between(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * share }
+        return (CGAffineTransform(a: between(a.a, b.a), b: between(a.b, b.b), c: between(a.c, b.c), d: between(a.d, b.d), tx: between(a.tx, b.tx), ty: between(a.ty, b.ty)),
+                between(opacities[from], opacities[from + 1]))
+    }
+
+    /// A burst's layers as they are `time` seconds in, and the same burst as a canvas drew it until 1.0.4: both on 200 x 200 points, at two
+    /// pixels a point.
+    private func pictures(of field: ParticleField, at time: TimeInterval) throws -> (layers: [UInt8], canvas: [UInt8]) {
+        let side = 400, center = CGPoint(x: 100, y: 100)
+        func bytes(_ draw: (CGContext) -> Void) throws -> [UInt8] {
+            var pixels = [UInt8](repeating: 0, count: side * side * 4)
+            let context = try XCTUnwrap(CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            draw(context)
+            return pixels
+        }
+        let burst = BurstLayer.make(field, at: center, start: 1000, scale: 2)
+        let layers = try bytes { context in
+            // Counted from the top, as in the app.
+            context.translateBy(x: 0, y: CGFloat(side))
+            context.scaleBy(x: 2, y: -2)
+            for particle in burst.sublayers ?? [] {
+                guard let now = try? place(of: particle, at: 1000 + time) else { continue }
+                context.saveGState()
+                context.translateBy(x: burst.position.x, y: burst.position.y)
+                context.concatenate(now.transform)
+                context.setAlpha(now.opacity)
+                for shape in [particle] + (particle.sublayers ?? []) {
+                    guard let shape = shape as? CAShapeLayer, let path = shape.path, let color = shape.fillColor else { continue }
+                    context.addPath(path)
+                    context.setFillColor(color)
+                    context.fillPath()
+                }
+                context.restoreGState()
+            }
+        }
+        let renderer = ImageRenderer(content: Canvas { context, _ in field.draw(at: time, origin: center, in: context) }.frame(width: 200, height: 200))
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.cgImage)
+        return (layers, try bytes { $0.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side)) })
+    }
+
+    private func painted(_ pixels: [UInt8]) -> Int { stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] > 20 }.count }
+
+    /// Core Animation plays what the canvas drew (round 46): the same particles in the same places, colors and strength at any moment.
+    func testEveryBurstLooksAsTheCanvasDrewIt() throws {
         for kind in HolidayBurstKind.allCases {
             let field = ParticleField(kind: kind, seed: 5)
-            let mid = try paintedPixels { context, _ in field.draw(at: 0.4, origin: CGPoint(x: 100, y: 100), in: context) }
-            XCTAssertGreaterThan(mid, 20, "\(kind) draws something mid-burst")
-            let after = try paintedPixels { context, _ in field.draw(at: field.duration + 0.1, origin: CGPoint(x: 100, y: 100), in: context) }
-            XCTAssertEqual(after, 0, "\(kind) leaves nothing behind")
+            for time in [0.1, 0.2, 0.4, 0.7] {
+                let (layers, canvas) = try pictures(of: field, at: time)
+                XCTAssertGreaterThan(painted(canvas), 20, "\(kind) draws something at \(time)")
+                let differs = stride(from: 0, to: canvas.count, by: 4).filter { start in (0..<4).contains { abs(Int(layers[start + $0]) - Int(canvas[start + $0])) > 48 } }.count
+                XCTAssertLessThan(differs, max(12, painted(canvas) / 15), "\(kind) at \(time): only edges may differ, of \(painted(canvas)) pixels")
+            }
+            let after = try pictures(of: field, at: field.duration + 0.1)
+            XCTAssertEqual(painted(after.layers), 0, "\(kind) leaves nothing behind")
         }
+    }
+
+    /// The whole way of every particle is handed over at once: no view is drawn for it, and nothing of it is left to the main thread.
+    func testABurstIsPlayedByItself() throws {
+        for kind in HolidayBurstKind.allCases {
+            let field = ParticleField(kind: kind, seed: 9), burst = BurstLayer.make(field, at: .zero, start: 50, scale: 3)
+            XCTAssertEqual(burst.sublayers?.count, field.particles.count)
+            for (layer, particle) in zip(burst.sublayers ?? [], field.particles) {
+                let way = try XCTUnwrap(layer.animation(forKey: "way") as? CAAnimationGroup)
+                XCTAssertEqual(way.beginTime, 50 + particle.delay, accuracy: 1e-6)
+                XCTAssertEqual(way.duration, particle.life, accuracy: 1e-6)
+                XCTAssertEqual(way.animations?.count, 2)
+                XCTAssertEqual(layer.opacity, 0, "unseen before and after")
+            }
+        }
+        var layers = BurstLayers()
+        let stage = CALayer()
+        for seed in 0..<5 { layers.play(ParticleField(kind: .goldFireworks, seed: UInt64(seed)), at: .zero, in: stage, scale: 2) }
+        XCTAssertEqual(stage.sublayers?.count, DelightStageModel.maxBursts, "the oldest give way")
+        layers.clear()
+        XCTAssertEqual(stage.sublayers?.count ?? 0, 0)
     }
 
     func testTheVisitorDrawsOnItsLine() throws {
@@ -279,6 +357,35 @@ final class HolidayEffectsTests: XCTestCase {
             RareVisitor.draw(at: RareVisitor.duration + 0.1, width: size.width, cruise: 40, in: context)
         }
         XCTAssertEqual(gone, 0)
+    }
+
+    /// The overlay's own view has the visitor and nothing else to draw: the bursts are layers.
+    func testTheOverlaysViewDrawsTheVisitorAndNothingElse() throws {
+        func painted(_ stage: DelightStage) throws -> Int {
+            let renderer = ImageRenderer(content: DelightStageView(stage: stage).frame(width: 500, height: 240))
+            renderer.scale = 1
+            guard let image = renderer.cgImage else { return 0 }
+            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            let context = try XCTUnwrap(CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] > 20 }.count
+        }
+        let burst = DelightStage()
+        burst.play(CompletionCelebration(burst: .snow, visitor: false), at: CGPoint(x: 200, y: 100))
+        XCTAssertFalse(burst.model.isIdle)
+        XCTAssertEqual(try painted(burst), 0)
+        var seen = 0
+        // It crosses in two seconds: on a busy machine another one sets out.
+        for _ in 0..<10 where seen == 0 {
+            let stage = DelightStage()
+            stage.play(CompletionCelebration(burst: .snow, visitor: true), at: CGPoint(x: 200, y: 100))
+            for _ in 0..<10 where seen == 0 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+                seen = try painted(stage)
+            }
+        }
+        XCTAssertGreaterThan(seen, 20)
     }
 
     #if os(macOS)
@@ -301,9 +408,61 @@ final class HolidayEffectsTests: XCTestCase {
         XCTAssertTrue(panel.ignoresMouseEvents)
         XCTAssertFalse(panel.canBecomeKey)
         XCTAssertFalse(panel.isOpaque)
+        // The rare visitor's canvas fills it.
+        let ground = try XCTUnwrap(panel.contentView)
+        XCTAssertEqual(ground.subviews.first?.frame, ground.bounds)
         overlay.hide()
         XCTAssertFalse(host.childWindows?.contains(panel) == true)
         XCTAssertFalse(panel.isVisible)
+    }
+
+    /// Played in the panel, a burst is seen round the place it was given, counted from the content's top left, and is gone with the panel.
+    func testTheMacOverlayPlaysABurstWhereTheCheckboxIs() throws {
+        let host = NSWindow(contentRect: NSRect(x: -3000, y: 200, width: 640, height: 480), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.orderFront(nil)
+        defer { host.orderOut(nil) }
+        let overlay = DelightOverlay(), checkbox = CGPoint(x: 160, y: 90)
+        overlay.show(stage: DelightStage(), over: host)
+        defer { overlay.hide() }
+        let content = try XCTUnwrap(overlay.panel?.contentView), layer = try XCTUnwrap(content.layer)
+        XCTAssertTrue(content.isFlipped)
+        /// The middle of all that shows in the panel now, as its layers draw it.
+        func middle() throws -> CGPoint? {
+            let width = Int(content.bounds.width), height = Int(content.bounds.height)
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            let context = try XCTUnwrap(CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            (layer.presentation() ?? layer).render(in: context)
+            let seen = stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] > 60 }.map { ($0 - 3) / 4 }
+            guard seen.count > 15 else { return nil }
+            return CGPoint(x: seen.map { Double($0 % width) }.reduce(0, +) / Double(seen.count), y: seen.map { Double($0 / width) }.reduce(0, +) / Double(seen.count))
+        }
+        XCTAssertNil(try middle(), "nothing before")
+        // What a view there looks like, which AppKit puts where it belongs: its frame counts from the top in a flipped view.
+        let stand = NSView(frame: CGRect(x: checkbox.x - 10, y: checkbox.y - 10, width: 20, height: 20))
+        stand.wantsLayer = true
+        stand.layer?.backgroundColor = .white
+        content.addSubview(stand)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        let wanted = try XCTUnwrap(try middle())
+        stand.removeFromSuperview()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertNil(try middle())
+        var found: CGPoint?
+        // On a Mac with too much to do a burst may be over before it is looked at: another one then.
+        for _ in 0..<20 where found == nil {
+            overlay.play(ParticleField(kind: .snow, seed: 3), at: checkbox)
+            for _ in 0..<12 where found == nil {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                found = try middle()
+            }
+        }
+        let place = try XCTUnwrap(found, "a burst is seen")
+        XCTAssertEqual(place.x, wanted.x, accuracy: 30)
+        XCTAssertEqual(place.y, wanted.y, accuracy: 30)
+        overlay.hide()
+        XCTAssertNil(try middle(), "and nothing after")
     }
 
     /// A view's `.global` frame (what the row reports) is measured from the top-left of the window's
@@ -337,4 +496,27 @@ final class HolidayEffectsTests: XCTestCase {
         XCTAssertEqual(frame.minY, titleBar + 120, accuracy: 0.5)
     }
     #endif
+}
+
+/// A burst as a SwiftUI canvas drew each of its frames until 1.0.4: what it has to look like.
+private extension ParticleField {
+    func draw(at time: TimeInterval, origin: CGPoint, in context: GraphicsContext) {
+        for p in particles {
+            let s = state(of: p, at: time)
+            guard s.opacity > 0.01, s.scale.width > 0, s.scale.height > 0 else { continue }
+            var c = context
+            c.opacity = s.opacity
+            c.translateBy(x: origin.x + s.offset.x, y: origin.y + s.offset.y)
+            c.rotate(by: .radians(s.angle))
+            c.scaleBy(x: s.scale.width, y: s.scale.height)
+            let color = kind.palette[p.color % kind.palette.count]
+            switch p.shape {
+            case .pumpkin:
+                c.fill(ParticlePaths.pumpkin, with: .color(color))
+                c.fill(ParticlePaths.pumpkinStem, with: .color(kind.palette[2]))
+            default:
+                c.fill(ParticlePaths.path(for: p.shape), with: .color(color))
+            }
+        }
+    }
 }

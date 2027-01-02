@@ -74,9 +74,9 @@ final class SearchToggles {
             }
             record = Record(id: task.id, title: task.title, change: .reopened(closed, lines: opened))
         } else {
+            CompletionFeedback.shared.taskCompleted()
             record = Record(id: task.id, title: task.title, change: .completed(Flipboard.completion(for: task)))
             Flipboard.completeRow(task, in: context)
-            CompletionFeedback.shared.taskCompleted()
         }
         Task { await NotificationScheduler.reschedule(context: context) }
         withAnimation(HITMotion.enter) { add(record) }

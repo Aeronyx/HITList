@@ -369,12 +369,7 @@ final class SwitchboardUITests: XCTestCase {
         }
     }
 
-    private func openFlipboard() {
-        let tab = app.buttons["tab-flipboard"]
-        XCTAssertTrue(tab.waitForExistence(timeout: 15))
-        tab.tap()
-        XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 5))
-    }
+    private func openFlipboard() { app.openTheFlipboard() }
 
     private func header(_ name: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier == 'switchboardHeader' AND label == %@", name)).firstMatch

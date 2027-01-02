@@ -598,9 +598,10 @@ enum QuickAddDraftStore {
         clear(from: defaults, storeName: storeName)
     }
 
-    /// Forgets whatever is stored, the old builds' keys included.
+    /// Forgets whatever is stored, the old builds' keys included. Only what is there is taken away: every removal, also of nothing, is told
+    /// to all that read a setting, and each list on screen is brought up to date there and then, before the next one (round 46).
     static func clear(from defaults: UserDefaults = AppGroup.defaults, storeName: String = ModelContainerFactory.storeName) {
-        for key in [key(storeName: storeName)] + Preferences.legacyQuickAddDraftKeys {
+        for key in [key(storeName: storeName)] + Preferences.legacyQuickAddDraftKeys where defaults.object(forKey: key) != nil {
             defaults.removeObject(forKey: key)
         }
     }

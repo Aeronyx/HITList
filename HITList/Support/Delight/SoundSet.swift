@@ -2,7 +2,8 @@ import Foundation
 
 /// Settings → Extras → Sound set (brief 245, 1.0.4; George: "our various sound effects match the brand. Keep the current
 /// sound effects as an alternative"): both sounds in one go, the ones that fit HITList's name or the ones of 1.0.3. Each
-/// can still be chosen by itself below.
+/// can still be chosen by itself below. Since 1.0.5 HITList's own are others (`dev/sounds/cartoon.py`); whoever had 1.0.4's has
+/// those now, under the same stored names.
 ///
 /// Nothing is stored for the set itself: which one is on follows from the two sounds, so the two can't disagree. The
 /// Flipboard's click is chosen by itself (`FlipSound.Choice`) and belongs to neither.

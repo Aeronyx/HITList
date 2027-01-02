@@ -46,6 +46,8 @@ struct TaskPopout: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The check fills for a moment before the popout closes with the toast.
     @State private var completing = false
+    /// The card closes once the filled circle has been seen.
+    @State private var closing = PendingClose()
     @State private var pops = 0
     /// Confirm (or Return) ran: a second one in the same instant does nothing.
     @State private var isClosing = false
@@ -214,11 +216,13 @@ struct TaskPopout: View {
         // (`TaskEditorDraft.commitOnLeaving`).
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, !isClosing { commitOnLeaving() }
+            if phase == .background { closing.finish() }
         }
         // Taken away by none of its own ways out (⌘N, another list, a reminder that is tapped): what was typed lands too, and nothing
         // asks. Until 1.0.3 it was dropped without a word (review 247).
         .onDisappear {
             if !isClosing, !isMoving { commitOnLeaving() }
+            closing.finish()
         }
         #if os(macOS)
         // ⌘Q with the editor open: what was typed lands, as it does when the iPhone's app goes to the background. Until
@@ -341,7 +345,7 @@ struct TaskPopout: View {
     private func titleCard(parsed: QuickAddResult, typedGroup: String?, shown: EditorFields) -> some View {
         let now = Date()
         let priority = shown.priority
-        let look = HighlightTextStyle.editorTitle(isChecked: isChecked, isCompleted: task.isCompleted)
+        let look = HighlightTextStyle.editorTitle(isChecked: isChecked, isCompleted: task.isCompleted && !completing)
         return EditorCard {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: EditorMetrics.gap) {
@@ -1040,26 +1044,25 @@ struct TaskPopout: View {
         }
     }
 
-    /// Un-completing happens in place. Completing fills the check, plays the usual feedback, then
-    /// closes the popout with the "Completed" toast (and its Undo).
+    /// Un-completing happens in place. Completing fills the check before anything else (`TapAnswer`), plays the usual feedback and saves;
+    /// when the check has been seen the popout closes with the "Completed" toast (and its Undo).
     private func toggleCompletion() {
+        // First of all: the task is completed from the first press on, and a second one before the card has closed (a double click, a press
+        // that waited for a busy app) is no wish to open it again (the review of brief 248).
+        guard !completing else { return }
         if task.isCompleted {
             TaskActions.toggleCompletion(task, in: context)
             rescheduleNotifications()
             return
         }
-        guard !completing else { return }
-        // Typing lands with it: completing is as deliberate as Confirm.
-        try? commitDraft()
-        isClosing = true
-        if !reduceMotion { pops += 1 }
-        withAnimation(.easeOut(duration: 0.15)) { completing = true }
-        CompletionFeedback.shared.taskCompleted()
-        guard let taskID else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 380))
-            // By id: the task may have gone while the check filled (brief 157).
-            popouts.complete(taskWithID: taskID, in: context)
+        TapAnswer.give(.completed) { completing = true } then: {
+            CompletionFeedback.shared.taskCompleted()
+            // Typing lands with it: completing is as deliberate as Confirm.
+            try? commitDraft()
+            isClosing = true
+            if !reduceMotion { pops += 1 }
+            guard let taskID else { return }
+            popouts.complete(taskWithID: taskID, in: context) { closing.finish(after: .milliseconds(reduceMotion ? 150 : 380), $0) }
         }
     }
 }

@@ -90,8 +90,10 @@ final class ShareInbox {
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: Self.becameActive, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.writeContext()
-                self?.drain()
+                TapWatch.shared.piece("share sheet") {
+                    self?.writeContext()
+                    self?.drain()
+                }
             }
         })
         // Leaving the app is when a theme or a Group just changed is about to be wanted by the sheet.
@@ -101,7 +103,7 @@ final class ShareInbox {
         observers.append(center.addObserver(forName: ModelContext.didSave, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.contextDebounce.schedule { [weak self] in self?.writeContext() }
+                self.contextDebounce.schedule { [weak self] in TapWatch.shared.piece("share sheet") { self?.writeContext() } }
             }
         })
         WidgetBellListener.shared.listen(name: ShareOutboxBell.name(suffix: bellSuffix)) { [weak self] in

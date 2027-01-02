@@ -180,13 +180,15 @@ final class DuoColumnUITests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(text.frame.width, 28, "\(screen): \(name) cut to \(text.frame.width) pt")
             }
         }
-        // The Flipboard's round button (round 45) stands beside the "+", on its line, at the foot of the lists: out of the column too.
-        let flipboard = app.buttons["tab-flipboard"].firstMatch
-        XCTAssertTrue(flipboard.exists && flipboard.isHittable, "\(screen): the Flipboard's button")
-        XCTAssertLessThanOrEqual(flipboard.frame.maxX + Self.minimumGap, plus.frame.minX, "\(screen): \(flipboard.frame) beside the + \(plus.frame)")
-        XCTAssertLessThanOrEqual(flipboard.frame.maxX, island.minX, "\(screen): \(flipboard.frame) in the column")
-        XCTAssertEqual(flipboard.frame.midY, plus.frame.midY, accuracy: 0.5, "\(screen): on the +'s line")
-        let parts = column + row + [("the Flipboard's button", flipboard.frame)]
+        // Where Back stands on a pushed screen, the first screens have the Flipboard's button (round 46); Browse has nothing there.
+        let flipboard = app.buttons["tab-flipboard"].firstMatch, hasIt = !pushed && !screen.hasPrefix("browse")
+        XCTAssertEqual(flipboard.exists, hasIt, "\(screen): the Flipboard's button")
+        if hasIt {
+            XCTAssertTrue(flipboard.isHittable, "\(screen): the Flipboard's button")
+            XCTAssertGreaterThanOrEqual(island.minY - flipboard.frame.maxY, Self.minimumGap, "\(screen): \(flipboard.frame) on the island \(island)")
+            column.append(("the Flipboard's button", flipboard.frame))
+        }
+        let parts = column + row
         for (i, a) in parts.enumerated() {
             for b in parts[(i + 1)...] where a.1.intersects(b.1) {
                 XCTFail("\(screen): \(a.0) \(a.1) touches \(b.0) \(b.1)")
@@ -221,6 +223,10 @@ final class DuoColumnUITests: XCTestCase {
     }
 
     private func go(_ tab: String) {
+        if tab == "flipboard" {
+            app.openTheFlipboard()
+            return pause()
+        }
         let button = app.buttons["tab-\(tab)"]
         button.tap()
         if button.isSelected { pause(0.3) }
@@ -408,6 +414,10 @@ final class DuoSweepUITests: XCTestCase {
     }
 
     private func go(_ tab: String) {
+        if tab == "flipboard" {
+            app.openTheFlipboard()
+            return pause()
+        }
         let button = app.buttons["tab-\(tab)"]
         guard button.waitForExistence(timeout: 5) else { return }
         button.tap()

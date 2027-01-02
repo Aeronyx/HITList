@@ -50,8 +50,9 @@ struct TaskRowTools: ViewModifier {
     let id: UUID
     /// Where the list is sorted by hand, a dragged row is let go between two of its rows.
     let byHand: HandSort?
-    /// The row's title, which the buttons never cover, and its Group as its second line ends with it.
+    /// The row's title, which the buttons never cover, nor the lock after it, and its Group as its second line ends with it.
     let title: String
+    var hasLock = false
     let group: (name: String, colorHex: String)?
     /// Settings → Appearance → Compact rows.
     let compact: Bool
@@ -96,6 +97,7 @@ struct TaskRowTools: ViewModifier {
                     Text(title).font(HITType.taskTitle).tracking(HITType.taskTitleTracking).lineLimit(1).fixedSize().hidden()
                     Spacer(minLength: HITSpacing.m)
                     buttons
+                        .padding(.trailing, hasLock ? TaskRowMetrics.lockRoom : 0)
                 }
                 .frame(height: TaskRowMetrics.lineHeight)
                 .padding(.leading, TaskRowMetrics.checkSize + 2 + TaskRowMetrics.checkGap)

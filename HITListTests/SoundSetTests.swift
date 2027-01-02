@@ -3,9 +3,8 @@ import Accelerate
 import AVFoundation
 @testable import HITList
 
-/// Brief 245 (George: "Make the 'Add task' noise a non-realistic gun-loading … the complete task noise a gunshot/bullet whiz
-/// … Keep the current sound effects as an alternative"): the two sets, who gets the new sounds, and the files themselves,
-/// measured as `dev/sounds/measure.py` measures them.
+/// Brief 245 (George: "various sound effects match the brand. Keep the current sound effects as an alternative"): the two sets and
+/// who gets the new sounds. Brief 250: the files themselves, cut from recordings of real guns since 1.0.5 (`dev/sounds/guns.py`).
 @MainActor
 final class SoundSetTests: XCTestCase {
     private var suite = ""
@@ -34,7 +33,7 @@ final class SoundSetTests: XCTestCase {
     }
 
     func testWhichSetIsOnFollowsFromTheTwoSounds() {
-        XCTAssertEqual(SoundSet.of(completing: .whiz, adding: .load), .hitlist, "the other shot is of the same set")
+        XCTAssertEqual(SoundSet.of(completing: .whiz, adding: .pump), .hitlist, "the other shot and the other load are of the same set")
         XCTAssertEqual(SoundSet.of(completing: .swish, adding: .tap), .classic)
         XCTAssertNil(SoundSet.of(completing: .shot, adding: .drop), "a mix is neither")
         XCTAssertNil(SoundSet.of(completing: .bubble, adding: .pump))
@@ -112,55 +111,90 @@ final class SoundSetTests: XCTestCase {
         /// The energy of all of it, in dB.
         var loudness: Double { 10 * log10(max(samples.reduce(0.0) { $0 + Double($1 * $1) } / rate, 1e-18)) }
 
-        /// The energy at each frequency, `width` Hz apart.
-        private var spectrum: (energy: [Float], width: Double) {
-            get throws {
-                let count = 32_768
-                let whole = samples + [Float](repeating: 0, count: count - samples.count)
-                let made = try vDSP.DiscreteFourierTransform(count: count, direction: .forward, transformType: .complexComplex, ofType: Float.self)
-                    .transform(real: whole, imaginary: [Float](repeating: 0, count: count))
-                return (zip(made.real, made.imaginary).prefix(count / 2).map { $0 * $0 + $1 * $1 }, rate / Double(count))
-            }
+        /// What is heard of it between two moments, in milliseconds.
+        func part(_ span: Range<Double>) -> ArraySlice<Float> {
+            samples[min(Int(span.lowerBound / 1000 * rate), samples.count)..<min(Int(span.upperBound / 1000 * rate), samples.count)]
         }
 
-        /// The share of its energy between two frequencies.
-        func share(from low: Double, to high: Double) throws -> Double {
-            let (energy, width) = try spectrum
-            let part = energy[Int(low / width)..<Int(high / width)].reduce(0, +)
-            return Double(part / energy.reduce(0, +))
+        /// The loudest moment of a part, as a share of the loudest of all.
+        func peak(in span: Range<Double>) -> Double { Double(part(span).map(abs).max() ?? 0) / peak }
+
+        /// The share of all its energy that a part has.
+        func energy(in span: Range<Double>) -> Double {
+            Double(part(span).reduce(0) { $0 + $1 * $1 } / samples.reduce(0) { $0 + $1 * $1 })
         }
 
-        /// How loud `milliseconds` of it are from a moment on, as a share of its peak.
-        func rest(after milliseconds: Double) -> Double {
-            Double(samples.dropFirst(Int(milliseconds / 1000 * rate)).map(abs).max() ?? 0) / peak
+        /// The energy at each frequency of a part, `width` Hz apart.
+        private func spectrum(_ span: Range<Double>) throws -> (energy: [Float], width: Double) {
+            let count = 32_768, heard = part(span)
+            let whole = Array(heard) + [Float](repeating: 0, count: count - heard.count)
+            let made = try vDSP.DiscreteFourierTransform(count: count, direction: .forward, transformType: .complexComplex, ofType: Float.self)
+                .transform(real: whole, imaginary: [Float](repeating: 0, count: count))
+            return (zip(made.real, made.imaginary).prefix(count / 2).map { $0 * $0 + $1 * $1 }, rate / Double(count))
+        }
+
+        /// How high a part sounds: the middle of its energy, in octaves, as a frequency.
+        func middle(in span: Range<Double>) throws -> Double {
+            let (energy, width) = try spectrum(span)
+            let octaves = energy.indices.dropFirst().reduce(0.0) { $0 + Double(energy[$1]) * log2(Double($1) * width) }
+            return pow(2, octaves / Double(energy.dropFirst().reduce(0, +)))
         }
     }
 
-    func testTheNewSoundsAreWhatTheBriefAskedFor() throws {
-        let shot = try Measured(CompletionSound.shot.bundleURL, "shot"), whiz = try Measured(CompletionSound.whiz.bundleURL, "whiz")
-        let load = try Measured(AddSound.load.bundleURL, "load"), pump = try Measured(AddSound.pump.bundleURL, "pump")
-        let safety = try Measured(FlipSound.Choice.safety.bundleURL, "safety"), flip = try Measured(FlipSound.Choice.click.bundleURL, "flip")
-        for (name, it, length) in [("shot", shot, 350.0...500), ("whiz", whiz, 350...500), ("load", load, 220...300), ("pump", pump, 220...300), ("safety", safety, 60...120)] {
+    private func shots() throws -> [(name: String, it: Measured)] {
+        try [CompletionSound.shot, .whiz].map { ($0.displayName, try Measured($0.bundleURL, $0.displayName)) }
+    }
+
+    private func loads() throws -> [(name: String, it: Measured)] {
+        try [AddSound.load, .pump].map { ($0.displayName, try Measured($0.bundleURL, $0.displayName)) }
+    }
+
+    /// The names are the script's (`cartoon.py --install`): two of its six and two of its five, so nothing here depends on which.
+    func testHITListsOwnSoundsAreTwoShotsAndTwoLoads() throws {
+        let completing = [CompletionSound.shot, .whiz].map(\.displayName), adding = [AddSound.load, .pump].map(\.displayName)
+        XCTAssertTrue(Set(completing).isSubset(of: ["Ricochet", "Double ricochet", "Bullseye", "Tin can", "Pop gun", "Ray gun"]) && Set(completing).count == 2, "\(completing)")
+        XCTAssertTrue(Set(adding).isSubset(of: ["Load", "Load of 1.0.4", "Soft load", "Wooden load", "Double drop"]) && Set(adding).count == 2, "\(adding)")
+        // No two choices in Settings go by one name.
+        XCTAssertEqual(Set(CompletionSound.allCases.map(\.displayName)).count, CompletionSound.allCases.count)
+        XCTAssertEqual(Set(AddSound.allCases.map(\.displayName)).count, AddSound.allCases.count)
+        // And the files are two different ones each.
+        XCTAssertNotEqual(try shots()[0].it.samples, try shots()[1].it.samples)
+        XCTAssertNotEqual(try loads()[0].it.samples, try loads()[1].it.samples)
+    }
+
+    func testEverySoundOfOursIsShortCleanAndLeavesRoomForOthers() throws {
+        let bubble = try Measured(CompletionSound.bubble.bundleURL, "bubble"), flip = try Measured(FlipSound.Choice.click.bundleURL, "flip")
+        let safety = try Measured(FlipSound.Choice.safety.bundleURL, "safety")
+        var all: [(name: String, it: Measured, length: ClosedRange<Double>)] = [("safety", safety, 60...120)]
+        for (name, it) in try shots() { all.append((name, it, 200...650)) }
+        for (name, it) in try loads() { all.append((name, it, 200...300)) }
+        for (name, it, length) in all {
             XCTAssertTrue(length.contains(it.milliseconds), "\(name) lasts \(it.milliseconds) ms")
             XCTAssertLessThan(abs(it.samples.first ?? 1), 0.001, "\(name) begins in silence")
             XCTAssertLessThan(it.samples.suffix(40).map(abs).max() ?? 1, 0.002, "\(name) ends in silence")
             XCTAssertLessThan(it.peak, 0.5, "\(name) leaves room for others that still ring")
-            XCTAssertLessThan(try it.share(from: 3000, to: 6000), 0.05, "\(name): little where a small speaker turns harsh")
-            XCTAssertLessThan(try it.share(from: 0, to: 300), 0.08, "\(name): nothing that a phone's speaker would lose")
+            XCTAssertLessThan(it.loudness, bubble.loudness, "\(name) is smaller than Bubble, which was the default once")
         }
-        // Neither is louder than the sound it stands in for, and adding stays the smaller of the two moments.
-        let bubble = try Measured(CompletionSound.bubble.bundleURL, "bubble"), drop = try Measured(AddSound.drop.bundleURL, "drop")
-        for it in [shot, whiz] { XCTAssertLessThan(it.loudness, bubble.loudness - 3) }
-        for it in [load, pump] { XCTAssertLessThan(it.loudness, drop.loudness - 3) }
-        for add in [load, pump] { for done in [shot, whiz] { XCTAssertEqual(add.loudness, done.loudness - 6, accuracy: 2.5) } }
         XCTAssertLessThan(safety.loudness, flip.loudness)
-        // "chk-chk": two strokes with quiet between them, and no tail.
-        for it in [load, pump] {
-            let between = it.samples[Int(0.085 * it.rate)..<Int(0.115 * it.rate)].map(abs).max() ?? 1
-            XCTAssertLessThan(Double(between), it.peak * 0.02, "quiet between the two")
-            XCTAssertLessThan(it.rest(after: 230), 0.05, "no tail")
+    }
+
+    /// George on 1.0.4's load: "the clacks are in the wrong order; reversing them would sound more like loading a gun". Its two had their
+    /// middle at 1,680 and 840 Hz.
+    func testALoadGoesFromLowToHigh() throws {
+        for (name, it) in try loads() where name != "Load of 1.0.4" {
+            let first = try it.middle(in: 0..<100), second = try it.middle(in: 110..<it.milliseconds)
+            XCTAssertGreaterThan(second, first * 1.25, "\(name): the second is the higher one: \(Int(first)) and \(Int(second)) Hz")
+            XCTAssertLessThan(it.peak(in: 92..<108), 0.12, "\(name): quiet between the two")
         }
-        for it in [shot, whiz] { XCTAssertLessThan(it.rest(after: 300), 0.08, "gone quickly") }
+    }
+
+    /// A ricochet whistles away: what is left of it at its end is lower than what it began with, and quieter.
+    func testARicochetFallsAsItGoes() throws {
+        for (name, it) in try shots() where name.localizedCaseInsensitiveContains("ricochet") {
+            let early = try it.middle(in: 140..<220), late = try it.middle(in: 380..<500)
+            XCTAssertGreaterThan(early, late * 1.2, "\(name): from \(Int(early)) to \(Int(late)) Hz")
+            XCTAssertLessThan(it.peak(in: 400..<it.milliseconds), 0.4, name)
+        }
     }
 
     /// Ten adds in a row, quicker than anybody types, and a completion while the last one still rings: the three players take

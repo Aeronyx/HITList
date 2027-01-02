@@ -203,7 +203,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(Preferences.startTabValue("nonsense"), .today, "an unknown value falls back")
         XCTAssertEqual(Preferences.startTabValue("inbox"), .inbox)
         XCTAssertEqual(Preferences.startTabValue("browse"), .browse, "a page of the bar again (round 45)")
-        XCTAssertEqual(Preferences.startTabValue("flipboard"), .flipboard, "a page still, though the bar has no button for it")
+        XCTAssertEqual(Preferences.startTabValue("flipboard"), .flipboard, "a page still, behind Today's button")
         XCTAssertEqual(MobileTab(rawValue: Preferences.startTabDefault), .today)
     }
 
@@ -277,7 +277,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(WhatsNew.isBehind(version: AppInfo.version, build: AppInfo.build),
                        "add a What's New entry for \(AppInfo.versionLabel)")
         XCTAssertFalse(current.items.isEmpty)
-        XCTAssertEqual(current.label, "1.0.4", "this round's list")
+        XCTAssertEqual(current.label, "1.0.5", "this round's list")
         XCTAssertTrue(WhatsNew.isNewer("0.10.0", than: "0.9.1"))
         XCTAssertFalse(WhatsNew.isNewer("0.2.0", than: "0.2.0"))
     }

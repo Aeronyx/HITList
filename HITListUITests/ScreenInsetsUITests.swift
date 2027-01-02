@@ -122,6 +122,10 @@ final class ScreenInsetsUITests: XCTestCase {
     }
 
     private func go(_ tab: String) {
+        if tab == "flipboard" {
+            app.openTheFlipboard()
+            return pause()
+        }
         let button = app.buttons["tab-\(tab)"]
         button.tap()
         if button.isSelected { pause(0.3) }

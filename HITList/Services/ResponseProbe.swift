@@ -27,11 +27,12 @@ import AppKit
 ///   `settled` the end of the last run of 4 ms or more: a slow answer is a large `busy` and `longest`.
 /// - `view`: the class of the view the finger touched.
 /// The main thread's runs are measured between the run loop's waking and its going back to sleep
-/// (`CFRunLoopObserver`), as the system's own hang detection does.
+/// (`CFRunLoopObserver`), as the system's own hang detection does: since round 46 with Core Animation's commit at the end of
+/// each, which is where SwiftUI lays out and draws (its observer has the order 2,000,000; ours was before it).
 @MainActor
 enum ResponseProbe {
     private static var started = false
-    private static var observer: CFRunLoopObserver?
+    private static var observers: [CFRunLoopObserver] = []
     private static var wokeAt: CFTimeInterval = 0
     /// Main-thread runs of 4 ms or more: (start, end) in `CACurrentMediaTime`.
     private static var runs: [(CFTimeInterval, CFTimeInterval)] = []
@@ -54,19 +55,24 @@ enum ResponseProbe {
         guard isAsked, !started else { return }
         started = true
         try? "# n view start busy longest settled (ms after the finger's lift)\n".write(to: file, atomically: true, encoding: .utf8)
-        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue
-                                                          | CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, activity in
-            let now = CACurrentMediaTime()
-            MainActor.assumeIsolated {
-                if activity == .afterWaiting { wokeAt = now; wakes += 1; return }
-                if wokeAt > 0, now - wokeAt >= 0.004 { runs.append((wokeAt, now)) }
-                if wokeAt > 0, now - wokeAt >= 0.0005 { allRuns.append((wokeAt, now)) }
-                wokeAt = 0
-                report(now: now)
-            }
+        func observe(_ activity: CFRunLoopActivity, order: CFIndex, _ look: @escaping @MainActor (CFTimeInterval) -> Void) {
+            guard let observer = CFRunLoopObserverCreateWithHandler(nil, activity.rawValue, true, order, { _, _ in
+                let now = CACurrentMediaTime()
+                MainActor.assumeIsolated { look(now) }
+            }) else { return }
+            observers.append(observer)
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         }
-        self.observer = observer
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        observe(.afterWaiting, order: .min) { now in
+            wokeAt = now
+            wakes += 1
+        }
+        observe(.beforeWaiting, order: .max) { now in
+            if wokeAt > 0, now - wokeAt >= 0.004 { runs.append((wokeAt, now)) }
+            if wokeAt > 0, now - wokeAt >= 0.0005 { allRuns.append((wokeAt, now)) }
+            wokeAt = 0
+            report(now: now)
+        }
         #if os(iOS)
         attach()
         #endif
@@ -74,14 +80,14 @@ enum ResponseProbe {
     }
 
     /// The main thread's runs between two moments (the autopilot's steps).
-    fileprivate static func work(from: CFTimeInterval, to: CFTimeInterval) -> (busy: Double, longest: Double, count: Int) {
+    static func work(from: CFTimeInterval, to: CFTimeInterval) -> (busy: Double, longest: Double, count: Int) {
         let span = allRuns.filter { $0.1 > from && $0.0 < to }
         let lengths = span.map { min($0.1, to) - max($0.0, from) }
         return (lengths.reduce(0, +), lengths.max() ?? 0, span.count)
     }
 
     /// The main thread's runs of 3 ms and more between two moments, each as its start and end in milliseconds after the first.
-    fileprivate static func spans(from: CFTimeInterval, to: CFTimeInterval) -> String {
+    static func spans(from: CFTimeInterval, to: CFTimeInterval) -> String {
         allRuns.filter { $0.1 > from && $0.0 < to && $0.1 - $0.0 >= 0.003 }
             .map { String(format: "%.0f-%.0f", max(0, $0.0 - from) * 1000, ($0.1 - from) * 1000) }.joined(separator: " ")
     }
@@ -91,7 +97,7 @@ enum ResponseProbe {
         allRuns.filter { $0.1 > from && $0.0 < to }.max { ($0.1 - $0.0) < ($1.1 - $1.0) }?.1
     }
 
-    fileprivate static func writeLine(_ line: String) { write(line) }
+    static func writeLine(_ line: String) { write(line) }
 
     #if os(iOS)
     /// Watches every touch of every window without taking one (`cancelsTouchesInView` off, never recognized).
@@ -213,6 +219,8 @@ private enum ProbeMarker {
 ///   "Grown 1" and "grown-1", then on, scrolled to the foot and off (brief 211), a search typed letter by letter, quick
 ///   add saved, a task completed and undone, and the work behind them timed where it runs (the sidebar's counts, the widgets' snapshot, the daily backup's snapshot,
 ///   Spotlight's list), memory at rest;
+/// - `taps` (round 46): a task completed and one added the way a person does it, by what is pressed, and how long the answer takes
+///   (`ResponseTaps`);
 /// - `close` (Mac): the window put away as its red button does (`performClose`) and brought back as a Dock click does
 ///   (`MacWindowKeeper.reopen`), twenty times each, with `-autopilotActivate YES` the app made active first, as it is
 ///   when a person clicks;
@@ -260,6 +268,8 @@ enum ResponseAutopilot {
 
     private static func run() async {
         let plan = plan
+        if plan.contains("taps") { await ResponseTaps.tour() }
+        if plan == ["taps"] { return over() }
         await pause(8)
         memory("launch")
         await rest("start", 10)
@@ -272,6 +282,10 @@ enum ResponseAutopilot {
         #if os(macOS)
         if plan.contains("close") { await MacWindowSteps.run(times: 20) }
         #endif
+        over()
+    }
+
+    private static func over() {
         say("done")
         #if os(macOS)
         // `-autopilotQuit YES`: the run's end quits the app, as ⌘Q does (a script then needs no pid to stop it).
@@ -330,13 +344,14 @@ enum ResponseAutopilot {
 
     /// Brief 193's plan: the lists of a grown store (`TaskActions.seedGrownStore`), on either device.
     /// Whether the store is one the grown-store seed made (`TaskActions.seedGrownStore`): its 30 Groups, 40 labels and
-    /// its filter "Grown p1", which no person's store holds by chance (review of brief 193, finding 3).
-    static func isSeededStore(_ context: ModelContext) -> Bool {
+    /// its filter "Grown p1", which no person's store holds by chance (review of brief 193, finding 3). `groups` and `labels`: as many of
+    /// them as the plan needs (round 46: a store of George's shape has 8 and 5).
+    static func isSeededStore(_ context: ModelContext, groups wanted: Int = 30, labels wantedLabels: Int = 40) -> Bool {
         func names<T: PersistentModel>(_ type: T.Type, _ name: (T) -> String) -> Set<String> {
             Set(((try? context.fetch(FetchDescriptor<T>())) ?? []).map(name))
         }
         let groups = names(Project.self, \.name), labels = names(TaskLabel.self, \.name)
-        return (1...30).allSatisfy { groups.contains("Grown \($0)") } && (1...40).allSatisfy { labels.contains("grown-\($0)") }
+        return (1...wanted).allSatisfy { groups.contains("Grown \($0)") } && (1...wantedLabels).allSatisfy { labels.contains("grown-\($0)") }
             && names(SavedFilter.self, \.name).contains("Grown p1")
     }
 
@@ -459,21 +474,20 @@ enum ResponseAutopilot {
         memory("at rest")
     }
 
-    /// The work that follows a change, timed: the sidebar's counts (main thread, after each save), the widgets'
-    /// snapshot (main thread, after each save), Spotlight's list (main thread, after each save: its fetch and
-    /// fingerprints; the index itself is the system's), and the daily backup's snapshot (a context of its own, off the
-    /// main thread; built and encoded here, never written).
-    private static func timeServices(_ context: ModelContext) {
+    /// The work that follows a change, timed where it runs, on the main thread but for the last: the sidebar's counts, the widgets'
+    /// snapshot, the share sheet's lists, Spotlight's list (its fetch and fingerprints; the index itself is the system's), what the
+    /// reminders and the icon's number read and plan (nothing is handed to the system: the real app's reminders live there), the copy for
+    /// Claude; and the daily backup's snapshot (a context of its own; built and encoded here, never written). The first time of each is
+    /// told too: what the next change costs, with nothing of it in hand.
+    static func timeServices(_ context: ModelContext) {
         func time(_ name: String, _ work: () throws -> Void) {
-            var best = Double.infinity, worst = 0.0
+            var times: [Double] = []
             for _ in 0..<5 {
                 let t0 = CACurrentMediaTime()
                 try? work()
-                let ms = (CACurrentMediaTime() - t0) * 1000
-                best = min(best, ms)
-                worst = max(worst, ms)
+                times.append((CACurrentMediaTime() - t0) * 1000)
             }
-            say(String(format: "time %@ best %.1f worst %.1f", name, best, worst))
+            say(String(format: "time %@ first %.1f best %.1f worst %.1f", name, times[0], times.min() ?? 0, times.max() ?? 0))
         }
         time("sidebar-counts") {
             let model = SidebarCountsModel()
@@ -482,9 +496,37 @@ enum ResponseAutopilot {
         time("widget-snapshot") {
             _ = try WidgetSnapshotBuilder.build(from: context, shared: [], themeID: "probe", weekStart: 1)
         }
+        time("share-lists") {
+            _ = try context.fetch(FetchDescriptor<Project>()).map(\.name)
+            _ = try context.fetch(FetchDescriptor<TaskLabel>()).map(\.name)
+        }
         time("spotlight-list") {
             let tasks = SpotlightSync.indexable(try IntentActions.openTopLevelTasks(in: context), now: Date())
             _ = tasks.map { SpotlightRecord($0).fingerprint }
+        }
+        let now = Date()
+        var items: [NotificationPlan.Item] = []
+        time("reminders-read") {
+            let dated = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isCompleted == false && ($0.dueDate != nil || $0.reminderDate != nil) })
+            items = try context.fetch(dated).map { NotificationPlan.Item($0, now: now) }
+        }
+        time("reminders-number") {
+            _ = BadgePlan.make(tasks: NotificationPlan.todayItems(own: items, shared: []), now: now, includingOverdue: true)
+        }
+        time("reminders-plan") {
+            _ = NotificationScheduler.reminderPlan(tasks: items, settings: .init(remindersOn: true, everyTimedTask: true), now: now)
+        }
+        #if os(macOS)
+        var number = 0
+        time("dock-number") {
+            number += 1
+            NSApp.dockTile.badgeLabel = String(number)
+        }
+        time("dock-number-again") { NSApp.dockTile.badgeLabel = String(number) }
+        NSApp.dockTile.badgeLabel = nil
+        #endif
+        time("claude-copy") {
+            _ = try ClaudeExport.copy(from: ClaudeToolHandler(context: context, rule: ClaudeAccessRule(mode: .allExceptHidden), mayOrganize: false))
         }
         let container = context.container
         time("backup-snapshot") {

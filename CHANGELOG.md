@@ -5,6 +5,36 @@ until the version has a section here, then stamps the heading with the build num
 per release. A second build of one version (0.9.0 had builds 20 and 21) is released with `scripts/release.sh --quick`
 and needs a section headed `## X.Y.Z (N)`, which the script stamps with the date.
 
+## 1.0.5
+
+George's notes on 1.0.4 (round 46, `dev/briefs/ROUND-46.md`).
+
+Completing and adding:
+
+- **A tap is answered at once.** The circle fills as the finger or the mouse lifts, and only then does HITList save, redraw the list and play the sound. Until now all of that came first. The worst was the first task
+  completed during a holiday: the phone had to prepare the fireworks for its graphics chip, and nothing was seen until it had.
+- The holidays' fireworks, hearts, leaves and the rest look as they did, and no longer hold anything up.
+- "Add task" answers the press at once as well, and so does the "+", even right after HITList was opened.
+- A sound never keeps a tap waiting, not even when the headphones take a moment to wake up.
+- A new task sets off to your other devices sooner.
+- If a tap is ever answered late, the sync log says by how much, and what it was waiting for.
+
+Flipboard, on the iPhone:
+
+- **The Flipboard is at the top left** of Inbox, Today and Upcoming, across from Filter and Settings. Lit, on the Flipboard itself, the same button leads back to where you were.
+- **And it is behind Today**: hold Today in the bar, from any page, and the button turns over. Tap it to turn it back.
+- The round button at the bottom left is gone. "Undo" and "Added to …" have the place beside the + to themselves again.
+
+@private:
+
+- **A private task has a small gray lock** at the end of its title, in every list and on the board. The label is no longer written out under it.
+- In quick add and in a title, @private turns light gray with a lock the moment it is complete. The blue is gone.
+
+Sounds:
+
+- **New sounds, a cartoon's this time.** Completing a task is a ricochet that whistles away; adding one is the soft loading sound of before with its two clacks the other way round. Settings → Extras has another of each: a fairground bell
+  (Bullseye) and two small drops. Classic still brings back Bubble and Drop.
+
 ## 1.0.4 — build 42, 2026-12-31
 
 George's notes on 1.0.3, and the reviews 1.0.3 went out without (round 45, `dev/briefs/ROUND-45.md`).

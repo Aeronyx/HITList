@@ -650,8 +650,10 @@ enum TaskActions {
     /// sub-tasks besides) over 30 Groups, 40 labels, dates, times, repeats and reminders, with five loose switches and a daily Switchboard of three, and `completed`
     /// completed tasks whose completion moments spread over the eight years before now, some in each Group and a fifth
     /// in none. The same arguments make the same store (a fixed generator), so a store seeded for one build can be
-    /// seeded again for another. Debug builds only, side stores only, once; a Release build opens the store a Debug
-    /// build seeded (same app group, same `HITLIST_STORE_SUFFIX`).
+    /// seeded again for another. A third and fourth number say how many Groups and labels the tasks are spread over
+    /// (`-seedGrownStore 150,4800,8,5`): with few of each, as George has them, a Group holds 480 tasks and a label as many,
+    /// and whatever reads all of a Group's tasks costs four times as much (round 46). Debug builds only, side stores only,
+    /// once; a Release build opens the store a Debug build seeded (same app group, same `HITLIST_STORE_SUFFIX`).
     @MainActor
     static func seedGrownStoreIfRequested(in context: ModelContext, arguments: [String] = CommandLine.arguments,
                                           storeName: String = ModelContainerFactory.storeName, now: Date = Date()) {
@@ -667,21 +669,30 @@ enum TaskActions {
         fflush(stdout)
     }
 
-    /// How many open and completed tasks `-seedGrownStore` makes ("600,4400").
+    /// How many open and completed tasks `-seedGrownStore` makes ("600,4400"), and over how many Groups and labels ("150,4800,8,5").
     struct GrownStoreSize: Equatable {
         let open: Int
         let completed: Int
+        var groups = 30
+        var labels = 40
 
-        init(open: Int, completed: Int) {
+        init(open: Int, completed: Int, groups: Int = 30, labels: Int = 40) {
             self.open = open
             self.completed = completed
+            self.groups = groups
+            self.labels = labels
         }
 
         init?(_ text: String) {
             let parts = text.split(separator: ",").map { Int($0.trimmingCharacters(in: .whitespaces)) }
-            guard parts.count == 2, let open = parts[0], let completed = parts[1], open >= 0, completed >= 0,
+            guard parts.count == 2 || parts.count == 4, let open = parts[0], let completed = parts[1], open >= 0, completed >= 0,
                   open + completed > 0, open + completed <= 50_000 else { return nil }
-            self.init(open: open, completed: completed)
+            guard parts.count == 4 else {
+                self.init(open: open, completed: completed)
+                return
+            }
+            guard let groups = parts[2], let labels = parts[3], (1...200).contains(groups), (2...200).contains(labels) else { return nil }
+            self.init(open: open, completed: completed, groups: groups, labels: labels)
         }
     }
 
@@ -691,8 +702,8 @@ enum TaskActions {
         var random = SeedRandom(seed: UInt64(size.open) &* 1_000_003 &+ UInt64(size.completed))
         let cal = Calendar.current
         let today = cal.startOfDay(for: now)
-        let groups = try (1...30).map { try findOrCreateProject(named: "Grown \($0)", in: context) }
-        let labels = try (1...40).map { try findOrCreateLabel(named: "grown-\($0)", in: context) }
+        let groups = try (1...size.groups).map { try findOrCreateProject(named: "Grown \($0)", in: context) }
+        let labels = try (1...size.labels).map { try findOrCreateLabel(named: "grown-\($0)", in: context) }
         let saved = [("Grown p1", "p1"), ("Grown errands", "@grown-1 | @grown-2"), ("Grown week", "next 7 days & !#\"Grown 3\"")]
         for (i, filter) in saved.enumerated() {
             context.insert(SavedFilter(name: filter.0, query: filter.1, colorHex: "#B07CF5", sortOrder: 100 + i))
@@ -955,7 +966,7 @@ extension ModelContext {
     /// `save()`, but for work done inside `TaskActions.savingOnce`, which is saved whole at its end.
     @MainActor
     func saveUnlessHeld() throws {
-        if !TaskActions.holdsSaves { try save() }
+        if !TaskActions.holdsSaves { try TapWatch.shared.piece("save") { try save() } }
     }
 }
 

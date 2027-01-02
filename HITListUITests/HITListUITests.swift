@@ -246,10 +246,16 @@ final class HITListUITests: XCTestCase {
     func testTabSwitchCrossfadesAndThePlusFollowsTheScreen() throws {
         app.launchArguments.append("-seedDemoData")
         app.launch()
-        // The bar's four and the Flipboard, whose button stands across from the "+".
-        let tabs = ["inbox", "today", "upcoming", "browse", "flipboard"].map { app.buttons["tab-\($0)"] }
+        // The bar's four, and the Flipboard behind Today's.
+        let tabs = ["inbox", "today", "upcoming", "browse"].map { app.buttons["tab-\($0)"] }
         XCTAssertTrue(tabs[1].waitForExistence(timeout: 15))
-        for index in [0, 1, 2, 3, 4, 1, 4, 0, 1] {
+        for index in [0, 1, 2, 3, nil, 1, nil, 0, 1] {
+            guard let index else {
+                app.openTheFlipboard()
+                XCTAssertEqual(tabs.filter(\.isSelected), [tabs[1]], "Today's button, turned over")
+                Thread.sleep(forTimeInterval: 1)
+                continue
+            }
             let tab = tabs[index]
             tab.tap()
             XCTAssertTrue(tab.wait(for: \.isSelected, toEqual: true, timeout: 3), "tab \(index) selected")
@@ -502,7 +508,6 @@ final class HITListUITests: XCTestCase {
     /// the same card; and a tap away with a name typed asking Discard inside the card.
     func testAddingAndEditingASwitchFromTheCard() throws {
         app.launch()
-        XCTAssertTrue(app.buttons["tab-flipboard"].waitForExistence(timeout: 15))
         tab("flipboard")
         let empty = app.buttons["Add a Switch"], tile = app.buttons["addSwitchTile"]
         XCTAssertTrue(empty.waitForExistence(timeout: 5) || tile.exists, "a way to add a switch")
@@ -565,6 +570,7 @@ final class HITListUITests: XCTestCase {
     }
 
     private func tab(_ name: String) {
+        guard name != "flipboard" else { return app.openTheFlipboard() }
         let button = app.buttons["tab-\(name)"]
         button.tap()
         XCTAssertTrue(button.wait(for: \.isSelected, toEqual: true, timeout: 5), "\(name) selected")
@@ -839,7 +845,6 @@ final class HITListUITests: XCTestCase {
     func testFlipboardLightsStayOnTheirSwitches() throws {
         app.launchArguments += ["-seedDemoData", "-seedFlipboardStates"]
         app.launch()
-        XCTAssertTrue(app.buttons["tab-flipboard"].waitForExistence(timeout: 15))
         // The first visit seeds a switch of every look (overdue, chargers, green, a long title).
         tab("flipboard")
         XCTAssertTrue(switchTile("Clean the litter box").waitForExistence(timeout: 10))

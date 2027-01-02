@@ -145,6 +145,7 @@ final class ScreenTourUITests: XCTestCase {
     }
 
     private func tab(_ name: String) {
+        guard name != "flipboard" else { return app.openTheFlipboard() }
         let button = app.buttons["tab-\(name)"]
         if button.waitForExistence(timeout: 5) { button.tap() }
         _ = button.wait(for: \.isSelected, toEqual: true, timeout: 5)

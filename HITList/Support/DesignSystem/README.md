@@ -137,7 +137,8 @@ every theme. Every text/surface pair passes WCAG AA (`ThemeTests`).
 | Smaller buttons in rows | `HITButtonStyle(.secondary, size: .small)` (28 pt; regular is 34) |
 | On/off | `Toggle(...).toggleStyle(.hit)` |
 | Date, priority, project, label, reminder tokens | `HITChip`, several in `HITChipRow` (wraps) |
-| A task's labels, or one label anywhere | `LabelsChip`; ask `HiddenFromClaude.shared.hides(name)`: the label that hides a task from Claude has a lock, a color of its own (`HiddenFromClaude.tint`) and, where there is room, its words (`HiddenFromClaudeMark(says: true)`), but only while Claude integration is on and it does hide |
+| A task's labels, or one label anywhere | `LabelsChip`; ask `HiddenFromClaude.shared.hides(name)`: the label that hides a task from Claude is gray (`HiddenFromClaude.gray`) with a lock, and its words stand in the labels card alone (`HiddenFromClaudeMark(says: true)`), elsewhere in `.help` and for VoiceOver; but only while Claude integration is on and it does hide |
+| A task that is hidden from Claude, in a row | `TaskRowTitleLine(isHidden: task.isHiddenFromClaude)`: a small gray lock (`TaskRowLock`) at the end of the title's line, and `task.labelsInARow` under it, which leaves the hiding label out |
 | A chip as a `Menu` label | `HITChipLabel` |
 | Text input | `HITField` (single or `axis: .vertical`); a `TextField` you can't replace: `.textFieldStyle(HITTextFieldStyle())` |
 | A task's description | `NotesBox` with a `NotesFormatter`: the words, their box, and the formatting buttons at its lower edge (below) |
@@ -241,9 +242,10 @@ slider for the brightness, the hex value to type or paste, and the Group, label 
   (`ColorWheelTests.FirstMouse`): the app is never in front there, and AppKit then gives a click to buttons only.
 
 ## Sounds (`HITList/Support/Delight/`, `dev/sounds/`)
-`SoundSet` names the two pairs, `CompletionSound` and `AddSound` the sounds. A new one is drawn by `dev/sounds/make.py`, measured by
-`measure.py` against the ones there are, and asked of `hear.swift` what a trained ear calls it: at the same LUFS a wide sound is twice as
-loud to the ear as a narrow one, so go by the sone. A screen test that would make a sound passes `-muteSounds YES`.
+`SoundSet` names the two pairs, `CompletionSound` and `AddSound` the sounds. HITList's own four are two shots and two loads of the eleven
+that `dev/sounds/cartoon.py` draws from numbers; `--install <two shots> <two loads>` puts others in, with their names. A new sound is measured by `measure.py` against the ones there are, and `hear.swift` says what a trained ear calls it: at the same
+LUFS a wide sound is twice as loud to the ear as a narrow one and a dull one drowns in a room, so go by the sone in a room. A screen test
+that would make a sound passes `-muteSounds YES`.
 
 ## Popouts (`HITList/Views/Popouts/`)
 There is no detail column: tasks are added and opened in two popouts, presented by the one
@@ -366,13 +368,16 @@ how long: `PagePlaces`. Screen tests that open one store more than once pass `-f
 
 ## The iPhone's shell (`HITList/Views/Tabs/`)
 `MobileTab` names the pages, `MobileTab.bar` the four the island has a button for: Inbox, Today, Upcoming, Browse. The Flipboard is a page
-as they are, opened by the round button across from the "+" (`FlipboardButton`); while it is on show that button is lit and none of the
-bar's. Both kinds of button are `TabButton`. **To move the round one**: its size and its distance from the edge are
-`IslandMetrics.flipboardButton…`, its corner one line of `MobileShell.chrome`, and the toasts keep clear of it in
-`PopoutHost.phoneToastInsets`.
+as they are, with two ways in (round 46):
+- **Behind Today** (`TabCard`, `TabHold`): held for 0.4 s the button turns over, and shows that side for as long as the Flipboard is on show,
+  whoever opened it (`MobileTab.barButton`). The hold is the button's own press that lasts, no gesture: a plain press waits for nothing.
+  Off at the accessibility text sizes, where a finger that stays gets the system's large picture of the button.
+- **At the top left** of Inbox, Today and Upcoming (`FlipboardButton`, an item of `screenChrome`'s bar). On the Flipboard it is lit and leads
+  back to where one came from, with the list that was open there (`ShellPlace.beforeFlipboard`).
+- Nothing stands at the bottom left: a toast has the line of the "+" to itself (`PopoutHost.phoneToastInsets`).
 - The top right holds two controls on every page of every device: the page's own, then Settings (`screenChrome`).
 - A page asks something of the shell through `mobileChrome?.pages` (`ShellPages`), never through a closure or a `Binding` it is handed.
-- What answers a press is drawn first and by itself (`IslandPill`), the page a frame later (`MobileShell.turn(to:)`).
+- What answers a press is drawn first and by itself (`IslandPill`, `TabCard`), the page a frame later (`MobileShell.turn(to:)`).
 
 ## Notices (`HITList/Views/Notices/`, round 45)
 What HITList has to say by itself (an update is out; what iOS's question about the icon's number is for) is a `Notice` offered to

@@ -473,7 +473,7 @@ struct UpcomingView: View {
             })
             // iPhone: a long press is the context menu, so rows don't drag there (swipe → Reschedule instead).
             #if os(macOS)
-            .draggable(TaskRescheduling.dragPayload(for: task.id)) { DragPreview(title: task.title) }
+            .draggable(TaskRescheduling.dragPayload(for: task.id)) { DragPreview(title: task.title, isHidden: task.isHiddenFromClaude) }
             #endif
     }
 
@@ -798,9 +798,9 @@ struct UpcomingView: View {
         // Taken before the roll-over: Undo puts a repeating task's reminder and ticked sub-tasks back too, as in
         // every other list (round 32, brief 157). A Flipboard switch under today flips.
         let completed = Flipboard.completion(for: task)
+        CompletionFeedback.shared.taskCompleted()
         let token = withAnimation(HITMotion.quick) { completions.begin(task.id, anchor: task.dueDate) }
         Flipboard.completeRow(task, in: context)
-        CompletionFeedback.shared.taskCompleted()
         Task { await finishCompletion(of: task.id, token: token) }
         showToast(completed)
     }
@@ -909,9 +909,14 @@ extension QuickAddResult {
 /// What a dragged row (or board card) looks like under the finger or pointer.
 struct DragPreview: View {
     let title: String
+    /// The row's lock goes with it.
+    var isHidden = false
 
     var body: some View {
-        Label(title, systemImage: "circle")
+        HStack(spacing: HITSpacing.s) {
+            Label(title, systemImage: "circle")
+            if isHidden { TaskRowLock() }
+        }
             .lineLimit(1)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

@@ -259,26 +259,30 @@ struct InboxProcessView: View {
                     .foregroundStyle(Theme.secondaryText)
             }
         } else {
-            Button {
-                var edit = TaskEditorDraft(task: task)
-                edit.guessesUndo = true
-                titleEdit = edit
-                editingTitle = true
-            } label: {
-                Text(task.title)
-                    .font(HITType.title1)
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+            HStack(alignment: .firstTextBaseline, spacing: TaskRowMetrics.lockGap) {
+                Button {
+                    var edit = TaskEditorDraft(task: task)
+                    edit.guessesUndo = true
+                    titleEdit = edit
+                    editingTitle = true
+                } label: {
+                    Text(task.title)
+                        .font(HITType.title1)
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(shortcutsEnabled ? .defaultAction : nil)
+                .help("Edit the title (Return)")
+                .accessibilityHint("Edits the title")
+                .accessibilityIdentifier("reviewTitle")
+                .pickerTitle()
+                // As at the end of its row in a list.
+                if task.isHiddenFromClaude { TaskRowLock(font: HITType.title1) }
             }
-            .buttonStyle(.plain)
-            .keyboardShortcut(shortcutsEnabled ? .defaultAction : nil)
-            .help("Edit the title (Return)")
-            .accessibilityHint("Edits the title")
-            .accessibilityIdentifier("reviewTitle")
-            .pickerTitle()
         }
     }
 
@@ -298,7 +302,7 @@ struct InboxProcessView: View {
                 }
                 ForEach(p.labelNames, id: \.self) { name in
                     let hides = HiddenFromClaude.shared.hides(name)
-                    chip("@\(name)", hides ? HiddenFromClaude.symbol : "tag", hides ? HiddenFromClaude.tint : .gray)
+                    chip("@\(name)", hides ? HiddenFromClaude.symbol : "tag", hides ? HiddenFromClaude.gray : .gray)
                 }
             }
         }

@@ -131,10 +131,17 @@ final class PopoutController {
     /// Every controller alive in this process (one per window), held weakly: `isAnyCardOpen`.
     private static let controllers = NSHashTable<PopoutController>.weakObjects()
 
-    #if DEBUG
+    #if DEBUG || RESPONSE_PROBE
     /// The controllers of the windows open now, for tests that drive the whole app's view.
     static var live: [PopoutController] { controllers.allObjects }
     #endif
+
+    /// The "Add task" row whose card is open, by its key. What the lists read: `state` is told of with every task that is added and every
+    /// editor that opens, and a list that reads it brings all its rows up to date each time (round 46).
+    private(set) var inlineKey: String?
+
+    /// The iPhone's screen is dark behind the card that is up, or on its way (`QuickAddShade`).
+    private(set) var shadesTheScreen = false
 
     /// Whether any window has a quick-add card or a task's card open: the app does not end or relaunch itself under
     /// something a person is typing in (`SyncEngineMoveFinish`).
@@ -145,7 +152,7 @@ final class PopoutController {
     /// The shared tasks (brief 64): completing and undoing one from its editor; tests pass their own.
     @ObservationIgnored let sharedRows: SharedRows
 
-    init(draftDefaults: UserDefaults = AppGroup.defaults, center: NotificationCenter = .default, sharedRows: SharedRows = .shared) {
+    init(draftDefaults: UserDefaults = AppGroup.notes, center: NotificationCenter = .default, sharedRows: SharedRows = .shared) {
         self.draftDefaults = draftDefaults
         self.sharedRows = sharedRows
         Self.controllers.add(self)
@@ -285,9 +292,18 @@ final class PopoutController {
     /// begun in it (⌘N once more), that one stays: until 1.0.3 it was emptied without a word (review 247).
     func openQuickAdd(_ context: QuickAddContext? = nil, placement: PopoutState.Placement = .floating) {
         guard !nextTaskIsBegun || state.quickAdd?.isClosing != false else { return }
+        #if os(iOS)
+        // The "+" is answered in the next frame (round 46): the screen grows dark for the card, which is seen once it is built and the keyboard
+        // is up. That takes a sixth of a second, and half of one the first time in a launch.
+        if placement == .floating, !shadesTheScreen {
+            shadesTheScreen = true
+            CATransaction.flush()
+        }
+        #endif
         setTask(nil)
         dismissAddedToast()
         update { $0.openQuickAdd(context ?? listContext, placement: placement) }
+        shadeTheScreen(for: state) // no card, no dark
     }
 
     func closeQuickAdd() { update { $0.closeQuickAdd() } }
@@ -348,6 +364,14 @@ final class PopoutController {
         if let id = state.quickAdd?.id { Self.liveCards.remove(id) }
     }
 
+    /// Dark as long as a card floats that is not on its way out, whatever `openQuickAdd` has said before there was one. Told twice, as `state` is.
+    private func shadeTheScreen(for state: PopoutState) {
+        let shades = state.isFloatingQuickAddOpen && !state.isQuickAddClosing
+        guard shadesTheScreen != shades else { return }
+        shadesTheScreen = shades
+        withMutation(keyPath: \.shadesTheScreen) {}
+    }
+
     /// Every change to what is popped out goes through here: when a quick-add card goes (closed, replaced
     /// by another card or by a task), its stored draft goes with it. A change that leaves the state as it was
     /// (closing everything on a tab switch with nothing open) writes nothing, so nothing that reads it is
@@ -363,6 +387,12 @@ final class PopoutController {
         // added there, opened a card in one of ten that nobody saw (round 44). Told once more, now that the change stands, that view
         // draws again; whoever has not drawn since is told nothing twice.
         withMutation(keyPath: \.state) {}
+        let inline: String? = if case .inline(let key)? = next.quickAdd?.placement { key } else { nil }
+        if inlineKey != inline {
+            inlineKey = inline
+            withMutation(keyPath: \.inlineKey) {}
+        }
+        shadeTheScreen(for: next)
         writes += 1
         let after = state.quickAdd?.id
         guard before != after else { return }
@@ -408,11 +438,14 @@ final class PopoutController {
     }
 
     /// Completes a shared task from its editor (who: me, when: now), closes it and shows the toast, whose Undo reopens
-    /// it for everyone (`undoCompletions`).
-    func completeShared(_ row: SharedRow) throws {
+    /// it for everyone (`undoCompletions`). `close`: as in `complete`.
+    func completeShared(_ row: SharedRow, close: (@escaping () -> Void) -> Void = { $0() }) throws {
         try sharedRows.setCompleted(true, row)
-        if state.sharedTask?.taskID == row.id { closeSharedTask() }
-        showToast(CompletedTask(id: row.id, title: row.filterTitle, revert: .uncomplete))
+        let record = CompletedTask(id: row.id, title: row.filterTitle, revert: .uncomplete)
+        close { [self] in
+            if state.sharedTask?.taskID == record.id { closeSharedTask() }
+            showToast(record)
+        }
     }
 
     /// Closes the popout if its task no longer exists: deleted on another device (arriving with a sync
@@ -445,22 +478,27 @@ final class PopoutController {
 
     /// Completes a task from its popout: saves, closes the popout, and shows the undo toast. (The
     /// popout has already played the check and the completion feedback.)
-    func complete(_ task: TaskItem, in context: ModelContext) {
-        let record = Flipboard.completion(for: task)
+    ///
+    /// `close` is given the closing and the toast, for when the check has been seen; it does them at once unless told otherwise. The task is
+    /// completed and saved before (round 46; until 1.0.4 that came with the closing, 0.4 s after the press).
+    func complete(_ task: TaskItem, in context: ModelContext, close: (@escaping () -> Void) -> Void = { $0() }) {
+        let id = task.id, record = Flipboard.completion(for: task)
         Flipboard.completeRow(task, in: context) // a switch flips, as on the lists (round 45)
         Task { await NotificationScheduler.reschedule(context: context) }
-        if self.task?.id == task.id { closeTask() }
-        showToast(record)
+        close { [self] in
+            // By id: the task may have gone while the check was seen (round 32, brief 157).
+            if state.taskID == id { closeTask() }
+            showToast(record)
+        }
     }
 
-    /// The popout's completion, which lands a moment after the tap (the check fills first): by then the task may
-    /// be gone, so it is fetched by id and a gone one is left alone (round 32, brief 157); the popout closes either way.
-    func complete(taskWithID id: UUID, in context: ModelContext) {
+    /// The popout's completion. The task is fetched by id: one that is gone (round 32, brief 157) is left alone; the popout closes either way.
+    func complete(taskWithID id: UUID, in context: ModelContext, close: (@escaping () -> Void) -> Void = { $0() }) {
         guard let task = TaskActions.task(withID: id, in: context) else {
             if state.taskID == id { closeTask() }
             return
         }
-        complete(task, in: context)
+        complete(task, in: context, close: close)
     }
 
     /// "Completed ‘Title’ · Undo" for a completion that has already been saved (from a popout, or by Claude),

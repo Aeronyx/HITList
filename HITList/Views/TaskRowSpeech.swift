@@ -20,8 +20,9 @@ enum TaskRowSpeech {
         var reminder: String?
         var priority: Priority = .p4
         var checklist: SubtaskProgress?
+        /// Those the row writes out.
         var labels: [String] = []
-        /// One of them hides it from Claude (the row's lock).
+        /// Another one hides it from Claude (the row's lock).
         var isHiddenFromClaude = false
         /// A shared task's people ("Shared with Sam and Alex").
         var people: String?

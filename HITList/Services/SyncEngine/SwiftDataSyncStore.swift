@@ -84,8 +84,9 @@ actor SwiftDataSyncStore: SyncLocalStore {
         case .mainContext:
             let container = container, log = deletionLog, timing = timing
             return try await MainActor.run {
-                let began = ContinuousClock.now
+                let began = ContinuousClock.now, held = TapWatch.shared.now
                 defer {
+                    TapWatch.shared.note("sync", since: held)
                     let took = ContinuousClock.now - began
                     timing?(writes.count, Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18)
                 }

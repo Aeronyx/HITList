@@ -965,7 +965,7 @@ files" is obeyed; one that does not produces merge conflicts.
   toasts, sheets), `PopoutController.swift`.
 - Task editor: `Views/Popouts/TaskPopout.swift` + `Views/Popouts/Editor/*` (cards, checklist, line field).
 - Lists: `TaskListView.swift`, `Inbox/`, `Upcoming/`, `Tabs/` (iPhone shell: `MobileShell`, `MobileTabBar`,
-  `BrowseView`, `FlipboardButton` = the round button at the bottom left, `ScreenMenu` = the top-right controls (the page's own and Settings, on every
+  `BrowseView`, `FlipboardButton` = the button at the top left, `TabCard` = the Flipboard behind Today's button, `ScreenMenu` = the top-right controls (the page's own and Settings, on every
   device; `PillGlyph.spacing` is the one number, and 52 pt is as close as the system's toolbar group goes), `PillGlyph` = each control's symbol with its alignment widened so
   the system's own group is one size everywhere), `TaskRow.swift` (the row, `taskRowSwipes`), `ListChrome.swift` (`ListMetrics`),
   `TaskTable/` (the Mac's lists: a table of our own since round 45; the iPhone's and iPad's are the system's),
@@ -1586,7 +1586,21 @@ through his own relay, and Claude can do there what he can**. The supervisor's c
 switch, off until switched on, on each device; Shared Tasks stay out of Claude's reach; the relay keeps a copy of the open tasks only if he asks for
 one; a change that finds no device waits three days.
 
-## 8. Where things stand (2026-12-31, noon: 1.0.4 released)
+## 8. Where things stand (2027-01-02: 1.0.4 released; 1.0.5 on master, not released)
+
+**1.0.4 (build 42) is released** (2026-12-31) and on George's Mac and iPhone; it is their main app, and Claude Duet works with it.
+
+**1.0.5 is on master** (round 46, `dev/briefs/ROUND-46.md`; briefs 248 to 250, three builders and one reviewer in one night): their four notes on 1.0.4. A tap is answered before the work it asks for; the Flipboard at the top left and behind Today;
+a quiet gray lock for @private; cartoon sounds. **No model and no record changed since 0.9.21**: nothing to migrate, no schema to deploy.
+
+**Proven**: `ROUND-46.md`, "Proof on the merged tree", which also says what is not.
+
+**What George does**: `scripts/release.sh --version 1.0.5 --quick`; when the macOS build shows Ready to Test, `git push origin master --tags`; the update on both devices.
+
+**Open with them**: how taps, the hold on Today and the fireworks feel on their iPhone; the sounds, which they go on thinking about ("headed in the right direction"); what the round chose for them (`ROUND-46.md`); "Move it to 5 PM" said to Siri about an
+overdue task; the App Store, theirs to decide; the word for their friends (the rehearsal first). The next brief number is 251, the next round 47.
+
+## 8-45. Round 45's state (2026-12-31, noon: 1.0.4 released; kept for the record)
 
 **1.0.4 (build 42) is released** (2026-12-31), pushed, and working on George's Mac and iPhone by their own word; it is their main app, and Claude Duet works with it.
 

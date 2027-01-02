@@ -1,123 +1,205 @@
 import XCTest
 
-/// The Flipboard's round button on the iPhone (round 45), across from the "+": where it stands on every page and every pushed screen, what
-/// a press does, and that no toast ever lies over it. George: "easily accessible from another place that isn't the home bar and is easy
-/// to click on the iPhone screen".
+/// The Flipboard's two ways in on the iPhone (round 46; George: "do both Behind Today via force touch as well as Top Left above Today so we
+/// don't hide it from users who don't know about the force touch option"): the round button at the top left of Inbox, Today and Upcoming, and
+/// Today's button in the bar, held.
 final class FlipboardButtonUITests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUp() {
         continueAfterFailure = true
+        XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
-        app.launchEnvironment["HITLIST_STORE_SUFFIX"] = "uitest-243-\(UUID().uuidString.prefix(8))"
-        app.launchArguments += ["-disableCloudKit", "YES", "-hideTips", "-seedDemoData", "YES"]
+        app.launchEnvironment["HITLIST_STORE_SUFFIX"] = "uitest-249-\(UUID().uuidString.prefix(8))"
+        app.launchArguments += ["-disableCloudKit", "YES", "-hideTips", "-muteSounds", "YES", "-seedDemoData", "YES", "-forgetPlaces"]
     }
 
-    private var flipboard: XCUIElement { app.buttons["tab-flipboard"].firstMatch }
-    private var plus: XCUIElement { app.buttons["quickAddButton"].firstMatch }
+    private var corner: XCUIElement { app.buttons["tab-flipboard"].firstMatch }
+    private var today: XCUIElement { app.buttons["tab-today"].firstMatch }
 
-    /// On the "+"'s line, its left edge the island's, a circle as tall as the "+", and never over a button of the bar.
-    private func assertItsPlace(_ screen: String, line: UInt = #line) {
-        XCTAssertTrue(flipboard.waitForExistence(timeout: 5) && plus.exists, screen, line: line)
-        let button = flipboard.frame, plus = plus.frame, inbox = app.buttons["tab-inbox"].firstMatch.frame
-        XCTAssertEqual(button.midY, plus.midY, accuracy: 0.5, "\(screen): on the +'s line", line: line)
-        XCTAssertEqual(button.height, plus.height, accuracy: 0.5, "\(screen): as tall", line: line)
-        XCTAssertEqual(button.width, button.height, accuracy: 0.5, "\(screen): round", line: line)
-        XCTAssertEqual(button.minX, inbox.minX - 6, accuracy: 0.5, "\(screen): its left edge is the island's", line: line)
-        XCTAssertEqual(button.minX, app.frame.width - plus.maxX, accuracy: 0.5, "\(screen): as far in as the +", line: line)
-        XCTAssertLessThan(button.maxY, inbox.minY - 6, "\(screen): above the island", line: line)
-        XCTAssertTrue(flipboard.isHittable, screen, line: line)
-    }
+    // MARK: At the top left
 
-    func testItStandsAcrossFromThePlusOnEveryScreen() throws {
+    /// Level with Filter and Settings, as tall as their pill, round, as far from its edge as the pill from the other; it stays while the list
+    /// scrolls. Browse has the person's name there, a pushed list Back.
+    func testItStandsAcrossFromFilterAndSettings() throws {
         app.launch()
-        XCTAssertTrue(flipboard.waitForExistence(timeout: 20))
-        // On a folded Duo it stands beside the "+", away from the bar's column (`DuoColumnUITests`).
+        XCTAssertTrue(corner.waitForExistence(timeout: 20))
+        // A folded Duo has its bars in a column (`DuoColumnUITests`).
         try XCTSkipIf(app.frame.width > 450)
         for tab in ["inbox", "today", "upcoming", "browse", "flipboard"] {
             XCTAssertEqual(app.buttons.matching(identifier: "tab-\(tab)").count, 1, "one button for \(tab), for VoiceOver too")
         }
-        for tab in ["inbox", "today", "upcoming", "browse"] {
+        for tab in ["inbox", "today", "upcoming"] {
             press(tab)
-            assertItsPlace(tab)
-            XCTAssertFalse(flipboard.isSelected, tab)
-            shot("243 \(tab)")
+            let button = corner.frame, options = app.buttons["viewOptions"].firstMatch.frame, gear = app.buttons["settingsButton"].firstMatch.frame
+            XCTAssertEqual(button.midY, gear.midY, accuracy: 0.5, "\(tab): level with Settings")
+            XCTAssertEqual(button.height, gear.height, accuracy: 0.5, "\(tab): as tall as the pill")
+            XCTAssertEqual(button.width, button.height, accuracy: 1, "\(tab): round")
+            XCTAssertEqual(button.midY, options.midY, accuracy: 0.5)
+            XCTAssertEqual(button.minX, app.frame.width - gear.maxX, accuracy: 0.5, "\(tab): as far in as the pill is")
+            XCTAssertTrue(corner.isHittable, tab)
+            XCTAssertEqual(corner.label, "Flipboard", tab)
+            shot("249 \(tab)")
+            app.swipeUp(velocity: .slow)
+            pause()
+            XCTAssertEqual(corner.frame, button, "\(tab): it stays while the list scrolls")
+            shot("249 \(tab) scrolled")
         }
-        let work = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work'")).firstMatch
-        XCTAssertTrue(work.waitForExistence(timeout: 5))
-        work.tap()
-        XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5))
-        assertItsPlace("a Group")
-        shot("243 a Group")
-
-        // From a pushed screen straight to the Flipboard, and by the bar away from it.
-        press("flipboard")
-        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.navigationBars.buttons["BackButton"].exists, "a page, not a pushed screen")
-        assertItsPlace("the Flipboard")
-        for tab in ["inbox", "today", "upcoming", "browse"] { XCTAssertFalse(app.buttons["tab-\(tab)"].isSelected, "the bar shows no page") }
-        shot("243 flipboard")
         press("browse")
-        XCTAssertFalse(flipboard.isSelected)
-        XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "Browse at its first screen")
-
-        // Browse's row is the same page.
-        app.buttons["browse-flipboard"].firstMatch.tap()
-        XCTAssertTrue(flipboard.wait(for: \.isSelected, toEqual: true, timeout: 5), "by its row in Browse")
-        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5))
+        XCTAssertFalse(corner.exists, "Browse: who this is stands there")
+        XCTAssertTrue(app.buttons["browse-flipboard"].firstMatch.exists, "and the Flipboard has its row")
+        shot("249 browse")
+        app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work'")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5))
+        XCTAssertFalse(corner.exists, "a Group: Back stands there")
+        shot("249 a Group")
     }
 
-    /// Pressed on its own page it goes to the top, as the bar's button did.
-    func testPressedAgainTheFlipboardGoesToItsTop() throws {
-        app.launchArguments += ["-seedFlipboardStates"]
+    /// The same spot leads there and back, to the page one came from.
+    func testThereAndBackWithTheFingerInOnePlace() throws {
         app.launch()
-        press("flipboard")
-        let heading = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ungrouped'")).firstMatch
-        XCTAssertTrue(heading.waitForExistence(timeout: 5))
-        let top = heading.frame.minY
-        app.swipeUp(velocity: .fast)
-        pause()
-        XCTAssertNotEqual(heading.exists ? heading.frame.minY : -999, top, accuracy: 40, "farther down")
-        flipboard.tap()
-        pause(1.5)
-        XCTAssertEqual(heading.frame.minY, top, accuracy: 1, "at its top")
-        XCTAssertTrue(flipboard.isSelected)
+        XCTAssertTrue(corner.waitForExistence(timeout: 20))
+        for (tab, title) in [("upcoming", "Upcoming"), ("inbox", "Inbox"), ("today", "Today")] {
+            press(tab)
+            let spot = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: corner.frame.midX, dy: corner.frame.midY)), place = corner.frame
+            spot.tap()
+            XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5), "there from \(title)")
+            pause()
+            XCTAssertEqual(corner.frame, place, "at the same spot")
+            XCTAssertEqual(corner.label, "Back", "what a press does now")
+            assertTheBarShowsTheFlipboard("from \(title)")
+            shot("249 flipboard from \(title)")
+            spot.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5), "and back to \(title)")
+            XCTAssertTrue(app.buttons["tab-\(tab)"].firstMatch.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            pause()
+            XCTAssertEqual(corner.label, "Flipboard")
+            XCTAssertEqual(today.label, "Today")
+        }
     }
 
-    /// The undo toast says its words above the line of the two buttons: neither is ever under it, and both take a tap meanwhile.
-    func testAToastLeavesBothButtonsAlone() throws {
+    // MARK: Behind Today
+
+    /// From any page, a pushed list too. The Flipboard is there while the finger is still down; lifting it presses nothing. A press on the
+    /// button then is Today again.
+    func testHoldingTodayOpensTheFlipboard() throws {
+        app.launch()
+        XCTAssertTrue(today.waitForExistence(timeout: 20))
+        for tab in ["today", "inbox", "upcoming", "browse"] {
+            press(tab)
+            if tab == "browse" {
+                app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work'")).firstMatch.tap()
+                XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5))
+            }
+            today.press(forDuration: 1.2)
+            XCTAssertTrue(app.navigationBars["Flipboard"].exists, "held on \(tab)")
+            pause()
+            XCTAssertTrue(app.navigationBars["Flipboard"].exists, "and the finger's lift was no press")
+            assertTheBarShowsTheFlipboard("held on \(tab)")
+            shot("249 held on \(tab)")
+            if tab == "browse" {
+                // Back with what was open there.
+                corner.tap()
+                XCTAssertTrue(app.navigationBars["Work"].waitForExistence(timeout: 5), "the list one came from")
+                XCTAssertTrue(app.buttons["BackButton"].firstMatch.exists)
+                today.press(forDuration: 1.2)
+                XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5))
+            }
+            today.tap()
+            XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5), "a press turns it back")
+            XCTAssertEqual(today.label, "Today")
+            XCTAssertTrue(today.isSelected)
+        }
+    }
+
+    /// A press is a press at once, a slow one too, and on Today it still goes up and back as it did.
+    func testAPlainPressOnTodayIsWhatItWas() throws {
+        app.launch()
+        XCTAssertTrue(today.waitForExistence(timeout: 20))
+        for duration in [0.0, 0.1, 0.25] {
+            press("inbox")
+            today.press(forDuration: duration)
+            XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5), "\(duration) s")
+            pause()
+            XCTAssertFalse(app.navigationBars["Flipboard"].exists, "\(duration) s")
+        }
+        // Held and then slid off it: nothing but the Flipboard, and the next press is its own.
+        today.press(forDuration: 0.9, thenDragTo: app.navigationBars["Today"])
+        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5))
+        today.tap()
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5))
+        // Slid off in time: nothing at all.
+        today.press(forDuration: 0.05, thenDragTo: app.navigationBars["Today"])
+        pause()
+        XCTAssertTrue(app.navigationBars["Today"].exists)
+    }
+
+    /// Whoever opens the Flipboard, the bar shows it; another page turns Today's button back, unlit.
+    func testTheBarShowsTheFlipboardHoweverItWasOpened() throws {
+        app.launch()
+        press("browse")
+        app.buttons["browse-flipboard"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5), "by its row in Browse")
+        pause()
+        assertTheBarShowsTheFlipboard("by its row")
+        corner.tap()
+        XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "back to Browse")
+        app.buttons["browse-flipboard"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5))
+        press("upcoming")
+        XCTAssertEqual(today.label, "Today")
+        XCTAssertFalse(today.isSelected, "unlit")
+        shot("249 on to Upcoming")
+    }
+
+    /// The start screen still can be the Flipboard: then it lies behind Today, where its button leads.
+    func testTheFlipboardAsStartScreen() throws {
+        app.launchArguments += ["-pref.startTab", "flipboard"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 20))
+        assertTheBarShowsTheFlipboard("from the start")
+        corner.tap()
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5))
+    }
+
+    /// At the accessibility text sizes a finger that stays is the system's: it shows large what is under it.
+    func testAtTheLargestTextAHoldShowsTheButtonLarge() throws {
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        app.launch()
+        press("inbox")
+        shot("249 inbox, large text")
+        today.press(forDuration: 1.5)
+        pause()
+        XCTAssertFalse(app.navigationBars["Flipboard"].exists)
+        corner.tap()
+        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5), "the other way is open")
+        pause()
+        shot("249 flipboard, large text")
+    }
+
+    // MARK: The toasts
+
+    /// Where they stood in 1.0.3: on the line of the "+", before it.
+    func testAToastStandsBesideThePlus() throws {
         app.launch()
         press("today")
         app.buttons["Complete task"].firstMatch.tap()
-        let toast = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Completed'")).firstMatch
+        let toast = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Completed'")).firstMatch, plus = app.buttons["quickAddButton"].firstMatch
         XCTAssertTrue(toast.waitForExistence(timeout: 5), "the toast")
-        shot("243 toast")
-        for (name, button) in [("the Flipboard's button", flipboard), ("the +", plus)] {
-            XCTAssertFalse(toast.frame.intersects(button.frame), "\(toast.frame) lies over \(name) \(button.frame)")
-        }
-        XCTAssertGreaterThanOrEqual(toast.frame.minX, 0)
-        XCTAssertLessThanOrEqual(toast.frame.maxX, app.frame.width)
-        press("flipboard")
-        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5), "the press went through")
-    }
-
-    /// Away while a card is open, and back with the "+".
-    func testItGoesAndComesWithThePlus() throws {
-        app.launch()
-        press("inbox")
-        plus.tap()
-        let title = app.descendants(matching: .any)["quickAddTitle"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        XCTAssertFalse(flipboard.exists && flipboard.isHittable, "out of reach under the card")
-        // The card's own ×: the dimmed page behind it is a "Close" too, and on an iPhone SE its middle lies under the card.
-        app.buttons.matching(NSPredicate(format: "identifier == 'xmark' AND label == 'Close'")).firstMatch.tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(flipboard.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        press("flipboard")
-        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5), "and its first press is heard")
+        pause(0.4)
+        shot("249 toast")
+        XCTAssertEqual(toast.frame.midY, plus.frame.midY, accuracy: 1)
+        XCTAssertLessThan(toast.frame.maxX, plus.frame.minX)
     }
 
     // MARK: Helpers
+
+    /// Today's button, turned over: the Flipboard's name, lit, and nothing else in the bar is.
+    private func assertTheBarShowsTheFlipboard(_ what: String, line: UInt = #line) {
+        XCTAssertEqual(today.label, "Flipboard", what, line: line)
+        XCTAssertTrue(today.isSelected, what, line: line)
+        for tab in ["inbox", "upcoming", "browse"] { XCTAssertFalse(app.buttons["tab-\(tab)"].firstMatch.isSelected, "\(what): \(tab)", line: line) }
+    }
 
     private func press(_ tab: String) {
         let button = app.buttons["tab-\(tab)"].firstMatch

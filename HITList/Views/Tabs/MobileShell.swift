@@ -5,10 +5,10 @@ import HITListCore
 #endif
 
 #if os(iOS)
-/// The iPhone shell (compact width): one page per `MobileTab` (Inbox, Today, Upcoming, Browse, and the Flipboard, which the bar does
-/// not hold), each in its own `NavigationStack`, the floating island `MobileTabBar` near the bottom, the oval "+" above its right
-/// end and the Flipboard's round button above its left. They are on every page and every pushed screen (a Group, a label, a filter); the
-/// two buttons hide while a popout is up. `ContentView` applies `popoutHost` outside this view, so popouts draw
+/// The iPhone shell (compact width): one page per `MobileTab` (Inbox, Today, Upcoming, Browse, and the Flipboard, which the bar has
+/// behind Today), each in its own `NavigationStack`, the floating island `MobileTabBar` near the bottom and the oval "+" above its right
+/// end. The island and the "+" are on every page and every pushed screen (a Group, a label, a filter); the
+/// "+" hides while a popout is up. `ContentView` applies `popoutHost` outside this view, so popouts draw
 /// over the island. On iOS 26 the island and the "+" are Liquid Glass (`hitGlass`) in one `HITGlassContainer`.
 ///
 /// `place` (kept by `ContentView`) is where the shell starts and what it reports back: the tab and what
@@ -16,8 +16,8 @@ import HITListCore
 /// and unfolding hands the sidebar the list on show here (brief 45).
 ///
 /// Where the system puts its bars in a column on one edge (the Duo's outer display, `\.islandPlacement`), the
-/// island stands upright in that column with the "+" at its foot, the Flipboard's button beside the "+", and the lists keep the whole
-/// height (`IslandPlacement`, brief 50). The tab, the pushed screens and any open popout stay as they are when it
+/// island stands upright in that column with the "+" at its foot, and the lists keep the whole height
+/// (`IslandPlacement`, brief 50). The tab, the pushed screens and any open popout stay as they are when it
 /// changes sides: only the chrome moves.
 struct MobileShell: View {
     @Environment(PopoutController.self) private var popouts
@@ -34,8 +34,8 @@ struct MobileShell: View {
     /// How many times the page has changed: each page lies over the one it takes the place of (`HITMotion.tabSwitchTransition`).
     @State private var turns = 0
     /// The lists pushed on the tab on show: those opened from Browse, and Completed from another list's foot.
-    /// A tab left for another goes back to its first screen (`popToRoot`); only the start place
-    /// (`place`, handed over by a fold) arrives with screens already pushed.
+    /// A tab left for another goes back to its first screen; only the start place (`place`, handed over by a fold) and the
+    /// page one comes back to from the Flipboard (`leaveTheFlipboard`) arrive with screens already pushed.
     @State private var paths: [MobileTab: [SidebarItem]]
     @State private var now = Date()
     /// What the pages ask of the shell and hear from it.
@@ -83,6 +83,7 @@ struct MobileShell: View {
             ShellDebugReadout(popouts: popouts)
             #endif
         }
+        .overlayPreferenceValue(TodayButtonPlace.self) { BehindTodayTip(button: $0, placement: placement, page: chosen) }
         // The quick-add card docks above the keyboard; the island stays put underneath it.
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .onGeometryChange(for: BarColumn.self) { BarColumn($0) } action: { bar = $0 }
@@ -96,7 +97,7 @@ struct MobileShell: View {
         .onChange(of: tab) { left, new in
             turns += 1
             if chosen != new { chosen = new } // a page Siri, a link or a widget asked for: at once, as the app may not be in front yet
-            popToRoot(left)
+            paths = paths.filter { $0.key == new }
             report()
         }
         .onReceive(clock) { now = $0 }
@@ -113,7 +114,14 @@ struct MobileShell: View {
         // Siri / Shortcuts "Open Today / Inbox / Upcoming" (brief 46).
         .intentRouting(tab: $tab)
         // By the binding alone: a closure over the shell would hold the object that holds it.
-        .onAppear { pages.show = { [chosen = $chosen] in chosen.wrappedValue = $0 } }
+        .onAppear {
+            pages.show = { [chosen = $chosen] in chosen.wrappedValue = $0 }
+            pages.leaveTheFlipboard = { [chosen = $chosen, paths = $paths, place = $place] in
+                let before = place.wrappedValue.beforeFlipboard
+                paths.wrappedValue[before.tab] = before.routes
+                chosen.wrappedValue = before.tab
+            }
+        }
         #if DEBUG || RESPONSE_PROBE
         .modifier(ProbeHooks(tab: $chosen, open: probeOpen))
         #endif
@@ -229,10 +237,6 @@ struct MobileShell: View {
                     .padding(.trailing, IslandMetrics.sideInset)
                 tabBar(axis: .horizontal)
             }
-            // Across from the "+", on its line: both are as tall.
-            .overlay(alignment: .topLeading) {
-                flipboardButton.padding(.leading, IslandMetrics.flipboardButtonInset)
-            }
         case .side(let edge):
             // Upright in the bar column, the "+" at its foot, standing on the home indicator's gap. The column
             // is the safe area on that edge, so the stack steps out of it; where the column is narrower than the
@@ -247,7 +251,8 @@ struct MobileShell: View {
                 if placement.showsChrome(keyboardUp: keyboardUp) {
                     VStack(spacing: IslandMetrics.sideAddButtonGap) {
                         tabBar(axis: .vertical)
-                            .overlay(alignment: CompanionPerch.alignment(.island)) { CompanionPerch.island(pushed: isPushed) }
+                            // The Flipboard's button stands where Back does on a pushed screen, and is as large.
+                            .overlay(alignment: CompanionPerch.alignment(.island)) { CompanionPerch.island(pushed: isPushed || FlipboardWay(on: tab) != nil) }
                         IslandAddButton { popouts.openQuickAdd() }
                     }
                     .transition(.opacity)
@@ -259,17 +264,8 @@ struct MobileShell: View {
             .frame(width: column)
             .ignoresSafeArea(.container, edges: edge == .leading ? .leading : .trailing)
             .transition(.opacity)
-            // Beside the "+", on its line, at the foot of the lists: under the same thumb, and the system's column keeps its room.
-            ZStack {
-                if placement.showsChrome(keyboardUp: keyboardUp) { flipboardButton.transition(.opacity) }
-            }
-            .padding(edge == .leading ? .leading : .trailing, IslandMetrics.flipboardButtonSideGap)
-            .padding(.bottom, IslandMetrics.bottomGap + BarColumnDebug.statusPad)
-            .transition(.opacity)
         }
     }
-
-    private var flipboardButton: some View { FlipboardButton(selection: $chosen, onReselect: pressedAgain) }
 
     private func tabBar(axis: Axis) -> some View {
         MobileTabBar(selection: $chosen, day: Calendar.current.component(.day, from: now), axis: axis, onReselect: pressedAgain)
@@ -292,7 +288,7 @@ struct MobileShell: View {
     /// A list lies over the first screen of the tab on show.
     private var isPushed: Bool { !(paths[tab] ?? []).isEmpty }
 
-    /// Takes `tab` back to its first screen: re-tapping it, or leaving it for another tab.
+    /// Takes `tab` back to its first screen: re-tapping it.
     private func popToRoot(_ tab: MobileTab) { paths[tab] = nil }
 
     private func path(_ tab: MobileTab) -> Binding<[SidebarItem]> {
@@ -326,7 +322,7 @@ struct MobileShell: View {
     private func stack(for tab: MobileTab) -> some View {
         NavigationStack(path: path(tab)) {
             root(tab)
-                .environment(\.mobileChrome, MobileChrome(pages: pages))
+                .environment(\.mobileChrome, MobileChrome(pages: pages, flipboard: FlipboardWay(on: tab)))
                 .navigationDestination(for: SidebarItem.self) { item in
                     ListScreen(item: item)
                         .environment(\.mobileChrome, MobileChrome(pages: pages))

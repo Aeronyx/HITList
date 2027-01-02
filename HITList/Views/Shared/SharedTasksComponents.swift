@@ -136,7 +136,7 @@ struct SharedTaskListRow: View {
     private var isChecked: Bool { task.isCompleted || completionPhase != nil }
 
     private var checkColor: Color {
-        if completionPhase != nil { return priority == .p4 ? Theme.accent : priority.color }
+        if completionPhase != nil { return TaskRow.checked(priority) }
         return task.isCompleted ? Theme.secondaryText : priority.color
     }
 
@@ -164,7 +164,7 @@ struct SharedTaskListRow: View {
     /// What the row draws, as `TaskRow`'s.
     private var content: some View {
         HStack(alignment: .top, spacing: TaskRowMetrics.checkGap) {
-            TaskRowCheckbox(isChecked: isChecked, color: checkColor, completing: completionPhase == .pending,
+            TaskRowCheckbox(isChecked: isChecked, color: checkColor, answer: TaskRow.checked(priority), completing: completionPhase == .pending,
                             accessibilityLabel: isChecked ? "Mark incomplete" : "Complete task", action: onToggleCompletion)
                 .disabled(!row.canWrite)
             VStack(alignment: .leading, spacing: ListMetrics.rowLineGap) {

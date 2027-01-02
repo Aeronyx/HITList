@@ -1,4 +1,4 @@
-# HITList handoff (2026-12-31)
+# HITList handoff (2027-01-02)
 
 For the chat that takes over as HITList's supervisor: an Opus 5.6 chat since 2026-12-26 (a Fable 5.2 chat ran rounds 16
 to 40). This page is the short way in. The handbook, `dev/SUPERVISOR.md`, has the reasons and the detail, and wins
@@ -11,9 +11,9 @@ section 8.
 2. `dev/SUPERVISOR.md`, sections 1 to 3 (the app and George, the environment, the rules that must never break), 6
    (releases), 7 (what he has decided: never re-ask) and 8 (where things stand). Sections 4 and 5 (a round step by
    step, who owns which files) when you start a round. Everything from "8-39" down is history: open one when you need it.
-3. `dev/briefs/COMMON.md`: its two top sections, and the Round 45, 44, 43 and 42 records. Every delegated session
+3. `dev/briefs/COMMON.md`: its two top sections, and the Round 46, 45, 44, 43 and 42 records. Every delegated session
    reads this file, so a rule for them goes there.
-4. `dev/briefs/ROUND-45.md` (the last round: what was asked, decided, proven and left open), then `ROUND-42.md` for
+4. `dev/briefs/ROUND-46.md` (the last round: what was asked, decided, proven and left open) and `ROUND-45.md`, then `ROUND-42.md` for
    the connector.
 5. `dev/SYNC-ENGINE.md` only for sync work (section 14 for the friends' move).
 
@@ -21,25 +21,21 @@ The memory folder loads into every session in this folder and holds the same rul
 
 ## Where things stand
 
-- **1.0.4 (build 42) is released** (2026-12-31), pushed, and working on George's Mac and iPhone by their own word. **HITList is their main app**, and Claude Duet
-  works with it through the connector. Friends get it from TestFlight. Their next list of notes is round 46.
-- What 1.0.4 is (round 45, `dev/briefs/ROUND-45.md`): their notes on 1.0.3, and the reviews 1.0.3 went out without. Sync that heals
-  itself, a table of our own for the Mac's lists, the date menu, Browse in the home bar with the Flipboard's round button, new sounds, a color wheel, the
-  badge, "an update is out". No model or record changed.
+- **1.0.4 (build 42) is released** (2026-12-31) and on George's Mac and iPhone. **HITList is their main app**, and Claude Duet works with it through the connector. Friends get it from TestFlight.
+- **1.0.5 is on master, not released** (round 46, `dev/briefs/ROUND-46.md`, the night of 2027-01-02): a tap on a circle or "Add task" is answered before anything else, the Flipboard at the top left and behind Today, a quiet gray lock for
+  @private, cartoon sounds (a ricochet; 1.0.4's load turned round). No model or record changed. George is still thinking about the sounds: what they pick next on the page (the artifact "HITList gun sounds") goes in with
+  `python3 dev/sounds/cartoon.py <folder> --install <shot> <other shot> <load> <other load>`.
 - George's Mac runs macOS 27.3.1 with Xcode 27.3; the phone is an iPhone 16 on iOS 27.2.1. Both run TestFlight builds, and so do a
   few friends (internal testers, on iOS and macOS 26 or 27).
-- The next brief is 248, the next round 46, the next release 1.0.5 (each release adds 0.0.1).
+- The next brief is 251, the next round 47 (each release adds 0.0.1).
 - **Finished and waiting on a branch**: `after-1.0/217-sync-told-inserts` (the engine told which rows a save inserted; only a
   large import gains by it; it wants the two reviewers of any change to how a store moves).
-- **CI**: 1.0.4 on GitHub's macOS 26 (run 53002105195): core and the scripts green, no crash, no hang; of the Mac's 4,120 tests three failed at first, two of them passed on
-  their second try, and `InlineAddRoomTests/testTheClosingCardIsSeenToGoOnce` failed twice over one step of one color. Its limit is mended on master (not pushed yet: nights stay
-  red until George's next push). `testTheCardStaysWholeAsItGrows` sees the list go in one step there now and then instead of gliding: looks only, not looked into. A push gets everyday depth and each night the whole; it waits for a machine, which GitHub often has not: a run that failed with no
-  step run is started again (`gh run rerun`), not investigated. What macOS 26 does is asked in a quarter of an hour with a temporary `probe/…` branch
-  (George's word is needed for a push).
+- **CI**: a push gets everyday depth and each night the whole; it waits for a machine, which GitHub often has not: a run that failed with no step run is started again (`gh run rerun`), not investigated. What macOS 26 and iOS 26 do is asked with a
+  temporary `probe/…` branch (half an hour; George's word is needed for a push, and was given for round 46). What round 46's finished tree did there is in `ROUND-46.md`.
 - **One test wanted a second try in 1.0.4's release**: `SyncLedgerStoreTests/testTheFileCheckTellsDamageFromSoundFromMissing`, "unable to open database file (14)" for a file just
   written. The app's answer to that is the careful one ("not now", nothing moved). Seen once, cause not known; if it comes back, count the test process's open files first (256 is the limit).
-- **Not known here**: what `ROUND-45.md` lists as not proven: the new sounds to an ear, a real trackpad on the Mac's lists, a push that launches the app on
-  a real phone, the badge with the app closed for days.
+- **Not known here**: what `ROUND-46.md` lists as not proven (the sounds to an ear; a tap's answer, the hold on Today and the fireworks on a real iPhone), and from `ROUND-45.md` a push that launches the app on a real
+  phone, and the badge with the app closed for days. The Mac's lists "feel great" under George's trackpad.
 
 ## Open
 
@@ -47,9 +43,9 @@ The memory folder loads into every session in this folder and holds the same rul
    CloudKit Console, and each device then backs up, moves itself and merges. Owed first: every device of every friend on
    0.9.23 or later, and one rehearsal on iCloud's Development side with his iPhone as the second device, with him near. He
    has said he will wait until that is ready. 1.0 does not wait for it.
-2. **Choices made for him, his to reverse**: "Decided by the supervisor and the builders" in `ROUND-45.md`, `ROUND-44.md` ("What became of it"), and "Decided by
+2. **Choices made for him, his to reverse**: "Decided by the supervisor and the builders" in `ROUND-46.md` and `ROUND-45.md`, `ROUND-44.md` ("What became of it"), and "Decided by
    the supervisor" in `ROUND-43.md` to `ROUND-40.md`.
-3. **Left for later**: `ROUND-45.md`, `ROUND-44.md`, `ROUND-42.md` and `ROUND-41.md`, "Left open". "Use with Siri Requests" is finished and waits as a patch in the notes
+3. **Left for later**: `ROUND-46.md`, `ROUND-45.md`, `ROUND-44.md`, `ROUND-42.md` and `ROUND-41.md`, "Left open". "Use with Siri Requests" is finished and waits as a patch in the notes
    folder (`round-44/`): it needs the Siri capability on the App ID, and George's word. First of it: quick add's sub-task lines at speed, brief 217, Quill's sprites (iterate, never redesign).
 
 4. **The App Store** (George asked on 2026-12-27: unlisted, or public and free, as they mean to use HITList for many years). The facts are in the memory

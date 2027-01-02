@@ -146,7 +146,7 @@ enum LocalCacheReset {
     /// would clear the key just before the person needs it.
     @MainActor
     static func watchWhole(board: SyncEngineBoard = .shared, center: NotificationCenter = .default,
-                           store: String = ModelContainerFactory.storeName, defaults: UserDefaults = AppGroup.defaults) {
+                           store: String = ModelContainerFactory.storeName, defaults: UserDefaults = AppGroup.notes) {
         guard wholeObserver == nil else { return }
         noteIfWhole(board.status, store: store, defaults: defaults)
         wholeObserver = center.addObserver(forName: SyncEngineBoard.statusChanged, object: board, queue: .main) { _ in

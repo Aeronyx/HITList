@@ -98,30 +98,19 @@ final class MobileChromeTests: XCTestCase {
         island.layoutIfNeeded()
         isUnder(0, "an island of another size puts it in its place there")
 
-        // Round 45: the Flipboard is a page the bar has no cell for.
-        XCTAssertEqual(island.pill.alpha, 1)
-        island.go(to: nil, still: false)
-        XCTAssertFalse(island.isLit)
-        XCTAssertEqual(island.pill.alpha, 0, "it goes out")
-        XCTAssertNotNil(island.pill.layer.animation(forKey: "opacity"), "by the system, whatever the app does next")
-        isUnder(0, "where it was")
-        island.go(to: place(2), still: false)
-        island.layoutIfNeeded()
-        isUnder(2, "and comes up under the page's own cell, with nothing to slide from")
-        XCTAssertEqual(island.pill.alpha, 1)
+        // Round 46: under the button whose card turns over it turns with it, where it is; from another button it only slides there.
+        var over = place(0)
+        over.isOver = true
+        island.go(to: over, still: false)
+        isUnder(0, "it stays")
+        XCTAssertEqual(island.pill.layer.animationKeys(), ["turn"])
+        XCTAssertEqual(island.turn.to, 1)
         island.pill.layer.removeAllAnimations()
-        island.go(to: nil, still: true)
-        XCTAssertEqual(island.pill.alpha, 0)
-        XCTAssertTrue((island.pill.layer.animationKeys() ?? []).isEmpty, "Reduce Motion: at once")
-    }
-
-    /// The Flipboard as the start screen: no cell is lit from the first frame on.
-    func testAnIslandOpenedOnAPageOutsideTheBarLightsNothing() {
-        let island = IslandPillView(frame: CGRect(x: 0, y: 0, width: 349, height: 64))
-        island.go(to: nil, still: false)
-        island.layoutIfNeeded()
-        XCTAssertEqual(island.pill.alpha, 0)
-        XCTAssertFalse(island.isLit)
+        island.go(to: place(2), still: false)
+        XCTAssertNil(island.pill.layer.animation(forKey: "turn"))
+        XCTAssertNotNil(island.pill.layer.animation(forKey: "stretch"))
+        isUnder(2, "it slides")
+        XCTAssertEqual(island.turn, CardTurn(at: 0))
     }
 
     /// The page is built in the frame after the one that shows the tap, and of two taps in a row only the last one's.
@@ -338,7 +327,9 @@ final class MobileChromeTests: XCTestCase {
     func testTheBarHoldsInboxTodayUpcomingBrowse() {
         XCTAssertEqual(MobileTab.bar, [.inbox, .today, .upcoming, .browse], "George: Browse has to be the fourth button")
         XCTAssertEqual(MobileTab.bar.map(\.title), ["Inbox", "Today", "Upcoming", "Browse"])
-        XCTAssertEqual(Set(MobileTab.allCases).subtracting(MobileTab.bar), [.flipboard], "a page of the shell the bar has no button for")
+        XCTAssertEqual(Set(MobileTab.allCases).subtracting(MobileTab.bar), [.flipboard])
+        XCTAssertEqual(MobileTab.flipboard.barButton, .today, "the other side of Today's button")
+        for tab in MobileTab.bar { XCTAssertEqual(tab.barButton, tab) }
         XCTAssertEqual(Set(MobileTab.allCases.map(\.rawValue)), ["inbox", "today", "upcoming", "browse", "flipboard"],
                        "stored as the start screen: never renamed")
         for tab in MobileTab.allCases where tab != .today { XCTAssertNotNil(Self.symbol(tab.symbol), tab.title) }

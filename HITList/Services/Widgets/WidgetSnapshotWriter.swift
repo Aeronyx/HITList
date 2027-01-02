@@ -116,7 +116,7 @@ final class WidgetSnapshotWriter {
 
     func schedule() {
         debounce.schedule { [weak self] in
-            self?.writeNow()
+            TapWatch.shared.piece("widgets") { self?.writeNow() }
             self?.onLook?()
         }
     }

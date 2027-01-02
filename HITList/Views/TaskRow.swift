@@ -59,9 +59,12 @@ struct TaskRow: View {
     }
 
     private var checkColor: Color {
-        if completionPhase != nil { return task.priorityValue == .p4 ? Theme.accent : task.priorityValue.color }
+        if completionPhase != nil { return Self.checked(task.priorityValue) }
         return task.isCompleted ? Theme.secondaryText : task.priorityValue.color
     }
+
+    /// The check of a task that is just being completed, yours and a shared one's.
+    static func checked(_ priority: Priority) -> Color { priority == .p4 ? Theme.accent : priority.color }
 
     var body: some View {
         TaskRowBox {
@@ -72,7 +75,7 @@ struct TaskRow: View {
                                step: byHand.map { hand in { hand.step(task.id, by: $0) } }, toggle: onToggleCompletion)
                 #if os(macOS)
                 .modifier(TaskRowTools(choice: TaskRowToolChoice(task, byHand: byHand != nil), id: task.id, byHand: byHand, title: task.title,
-                                       group: showProject ? task.project.map { ($0.name, $0.colorHex) } : nil,
+                                       hasLock: task.isHiddenFromClaude, group: showProject ? task.project.map { ($0.name, $0.colorHex) } : nil,
                                        compact: compactRows, isHeld: pickDateShown.wrappedValue,
                                        edit: { popouts?.open(task) }, reschedule: { calendar.toggle(pickDateShown) }))
                 #endif
@@ -109,12 +112,12 @@ struct TaskRow: View {
     /// What the row draws: the check circle, the title, the description's first line and the meta line.
     private var row: some View {
         HStack(alignment: .top, spacing: TaskRowMetrics.checkGap) {
-            TaskRowCheckbox(isChecked: isChecked, color: checkColor, completing: completionPhase == .pending,
+            TaskRowCheckbox(isChecked: isChecked, color: checkColor, answer: Self.checked(task.priorityValue), completing: completionPhase == .pending,
                             accessibilityLabel: isChecked ? "Mark incomplete" : isSwitch ? "Flip switch" : "Complete task",
                             action: onToggleCompletion)
 
             VStack(alignment: .leading, spacing: ListMetrics.rowLineGap) {
-                TaskRowTitle(title: task.title, isChecked: isChecked)
+                TaskRowTitleLine(title: task.title, isChecked: isChecked, isHidden: task.isHiddenFromClaude)
                 // The description's first line, Todoist style; the popout shows the rest.
                 TaskRowNotes(notes: task.notes)
                 metaLine
@@ -176,8 +179,8 @@ struct TaskRow: View {
         }
         parts.reminder = Self.reminderText(for: task, now: now)
         parts.checklist = task.subtaskProgress
-        parts.labels = task.labelList.map(\.name)
-        parts.isHiddenFromClaude = parts.labels.contains(where: HiddenFromClaude.shared.hides)
+        parts.labels = task.labelsInARow.map(\.name)
+        parts.isHiddenFromClaude = task.isHiddenFromClaude
         if showProject { parts.group = task.project?.name }
         parts.notes = TaskNotes.firstLine(of: task.notes)
         return parts
@@ -204,7 +207,7 @@ struct TaskRow: View {
             }
             .lineLimit(1)
         } else if showProject, task.project != nil {
-            TaskMetaLine(items: metaItems(), fewerLabels: task.labelList.count > 1 ? metaItems(allLabels: false) : nil) {
+            TaskMetaLine(items: metaItems(), fewerLabels: task.labelsInARow.count > 1 ? metaItems(allLabels: false) : nil) {
                 groupItem
             }
         } else {
@@ -253,12 +256,13 @@ struct TaskRow: View {
                 MetaItem(checklist, systemImage: "checklist", tint: Theme.secondaryText)
                     .accessibilityLabel("\(checklist.replacingOccurrences(of: "/", with: " of ")) sub-tasks done")
             }
+            let labels = task.labelsInARow
             if allLabels {
-                ForEach(task.labelList) { label in labelItem(label) }
-            } else if let first = task.labelList.first(where: { HiddenFromClaude.shared.hides($0.name) }) ?? task.labelList.first {
+                ForEach(labels) { label in labelItem(label) }
+            } else if let first = labels.first {
                 labelItem(first)
-                MetaItem("+\(task.labelList.count - 1)", systemImage: nil, tint: Theme.secondaryText)
-                    .accessibilityLabel("\(task.labelList.count - 1) more labels")
+                MetaItem("+\(labels.count - 1)", systemImage: nil, tint: Theme.secondaryText)
+                    .accessibilityLabel("\(labels.count - 1) more labels")
             }
         }
         if differentiateWithoutColor, let priority = PriorityWords.shown(task.priorityValue, isChecked: isChecked) {
@@ -266,11 +270,9 @@ struct TaskRow: View {
         }
     }
 
-    /// In the label's own color; the one that hides the task from Claude with its lock (`HiddenFromClaude`).
+    /// In the label's own color.
     private func labelItem(_ label: TaskLabel) -> some View {
-        let hides = HiddenFromClaude.shared.hides(label.name)
-        return MetaItem("@" + label.name, systemImage: hides ? HiddenFromClaude.symbol : nil, tint: hides ? HiddenFromClaude.tint : Color(itemHex: label.colorHex),
-                        iconSize: hides ? 10 : 11, iconWidth: hides ? 9 : 12)
+        MetaItem("@" + label.name, systemImage: nil, tint: Color(itemHex: label.colorHex))
     }
 
     /// The Group with its dot at the line's trailing end; a hidden space keeps the line's height without one.
@@ -289,7 +291,7 @@ struct TaskRow: View {
         if let _ = task.dueDate, !hidesDay || task.hasDueTime || task.recurrence != nil { return true }
         if showProject, task.project != nil { return true }
         if reminderText(for: task, now: now) != nil { return true }
-        return !task.labelList.isEmpty || task.subtaskProgress != nil
+        return !task.labelsInARow.isEmpty || task.subtaskProgress != nil
     }
 
     /// The bell's text for an open task's own reminder still to come ("!15m", brief 48): "3:47 PM" today,
@@ -331,6 +333,12 @@ enum TaskRowMetrics {
     static let checkDrop: CGFloat = 0
     static let metaIconWeight: Font.Weight = .semibold
     #endif
+    /// The lock at the end of the title's line (`TaskRowLock`) has the room of a small symbol of the second line, so it stands right
+    /// above the Group's dot; the title keeps `lockGap` from it.
+    static let lockSize: CGFloat = 10
+    static let lockWidth: CGFloat = 12
+    static let lockGap: CGFloat = HITSpacing.s
+    static let lockRoom = lockGap + lockWidth
 }
 
 /// A row's second line with its Group at the trailing end (brief 106), yours and a shared task's alike: the first of
@@ -403,9 +411,14 @@ struct TaskRowGroupItem: View {
 
 /// The check circle a task row starts with, yours and a shared task's alike (brief 62): the priority's color, the
 /// celebrate pop and the delight on completing.
+///
+/// It answers its press by itself (round 46): filled in the next frame, alone in its row, and only then does the list hear of it, saves, and
+/// draws the rest. So no list can make it wait.
 struct TaskRowCheckbox: View {
     let isChecked: Bool
     let color: Color
+    /// The color of the check that answers the press: the one the list will give it.
+    let answer: Color
     /// The completion's first moment (`CompletionPhase.pending`).
     var completing = false
     let accessibilityLabel: String
@@ -413,21 +426,23 @@ struct TaskRowCheckbox: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @HITEffectsSetting private var effects
     @State private var pops = 0
+    @PressAnswer private var isAnswered
 
     var body: some View {
-        Button {
-            if !isChecked && !effects.calmMotion { pops += 1 }
-            action()
-        } label: {
-            Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+        let isFilled = isChecked || isAnswered
+        #if DEBUG || RESPONSE_PROBE
+        let _ = completing || isAnswered ? ResponseTaps.draws(.check) : ()
+        #endif
+        Button(action: press) {
+            Image(systemName: isFilled ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: TaskRowMetrics.checkSize, weight: TaskRowMetrics.checkWeight))
-                .foregroundStyle(color)
-                // The symbol swap only on completing; un-completing (and Reduce Motion) just cross-fades.
-                // No .symbolEffect(.bounce): the celebrate pop already scales this glyph, and a bounce
+                .foregroundStyle(isChecked || !isAnswered ? color : answer)
+                // The symbol swap only on completing other than by this circle (VoiceOver's action); un-completing (and Reduce Motion)
+                // just cross-fades. No .symbolEffect(.bounce): the celebrate pop already scales this glyph, and a bounce
                 // on top of it overshoots twice.
-                .contentTransition(isChecked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
+                .contentTransition(isFilled && !reduceMotion ? .symbolEffect(.replace) : .opacity)
                 .hitCelebratePop(trigger: pops)
-                .animation(HITMotion.standard, value: isChecked)
+                .animation(HITMotion.standard, value: isFilled)
                 .frame(width: TaskRowMetrics.checkSize + 2, height: TaskRowMetrics.lineHeight)
                 .offset(y: TaskRowMetrics.checkDrop)
                 .completionDelight(completing: completing)
@@ -435,6 +450,18 @@ struct TaskRowCheckbox: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
+        #if DEBUG || RESPONSE_PROBE
+        .probePress("check", press)
+        #endif
+    }
+
+    private func press() {
+        guard !isChecked else { return action() }
+        _isAnswered.give {
+            action()
+            // Once the work is done: begun before it, the pop would stand still for as long as that takes.
+            if !effects.calmMotion { pops += 1 }
+        }
     }
 }
 
@@ -479,6 +506,45 @@ struct TaskRowTitle: View {
             .opacity(isChecked ? 1 : 0)
             .animation(isChecked && !reduceMotion ? nil : CompletionMotion.strike, value: isChecked)
             .accessibilityHidden(true)
+    }
+}
+
+/// A row's first line: the title and, where the task is hidden from Claude, the lock at the line's end (round 46; George: "just put the
+/// small grey … lock symbol on the outside of tasks that are @private so the user knows instantly when something is private without having
+/// to actually see the full tag").
+struct TaskRowTitleLine: View {
+    let title: String
+    let isChecked: Bool
+    let isHidden: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            TaskRowTitle(title: title, isChecked: isChecked)
+            if isHidden {
+                Spacer(minLength: TaskRowMetrics.lockGap)
+                TaskRowLock()
+            }
+        }
+    }
+}
+
+/// The small gray lock: always in the same column, above the Group's dot, whatever the title, so that the eye finds it on its way down a list.
+struct TaskRowLock: View {
+    /// The type of the line it ends, in whose middle it stands; nil: a row's title.
+    var font: Font?
+    @Environment(\.listIslandPlacement) private var islandPlacement
+
+    var body: some View {
+        // At every text size: a line with nothing on it says where its middle is.
+        Text(" ").font(font ?? HITType.taskTitle(for: islandPlacement)).hidden()
+            .frame(width: TaskRowMetrics.lockWidth)
+            .overlay {
+                Image(systemName: HiddenFromClaude.symbol)
+                    .font(.system(size: TaskRowMetrics.lockSize, weight: TaskRowMetrics.metaIconWeight))
+                    .foregroundStyle(HiddenFromClaude.gray)
+                    .accessibilityLabel(HiddenFromClaude.words)
+            }
+            .help(HiddenFromClaude.words)
     }
 }
 
@@ -619,19 +685,16 @@ struct MetaItem: View {
     let systemImage: String?
     let tint: Color
     var iconSize: CGFloat = 11
-    /// The icon's room; a narrow one (the lock) needs less to stand as close to its words as the calendar does.
-    var iconWidth: CGFloat = 12
     /// The icon after the text (the Group at the trailing end of the line).
     var iconTrailing = false
     /// A step larger beside the upright island (`HITType.taskMeta(for:)`).
     @Environment(\.listIslandPlacement) private var islandPlacement
 
-    init(_ text: String?, systemImage: String?, tint: Color, iconSize: CGFloat = 11, iconWidth: CGFloat = 12, iconTrailing: Bool = false) {
+    init(_ text: String?, systemImage: String?, tint: Color, iconSize: CGFloat = 11, iconTrailing: Bool = false) {
         self.text = text
         self.systemImage = systemImage
         self.tint = tint
         self.iconSize = iconSize
-        self.iconWidth = iconWidth
         self.iconTrailing = iconTrailing
     }
 
@@ -651,7 +714,7 @@ struct MetaItem: View {
         if let systemImage {
             Image(systemName: systemImage)
                 .font(.system(size: iconSize, weight: TaskRowMetrics.metaIconWeight))
-                .frame(width: iconWidth)
+                .frame(width: 12)
                 // Its text says it ("Today", the Group's name); VoiceOver read the dot as "Circle". An item with no
                 // text (the repeat and switch glyphs) is labeled where it is made, and keeps its image.
                 .accessibilityHidden(true, isEnabled: text != nil)

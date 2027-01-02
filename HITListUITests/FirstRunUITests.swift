@@ -84,7 +84,8 @@ final class FirstRunUITests: XCTestCase {
         XCTAssertTrue(tip.waitForExistence(timeout: 5), "Browse's tip, back in the app after the first task")
         snapshot("08 Back in the app, Browse tip")
         dismissTipIfShown()
-        XCTAssertFalse(tip.exists, "its × closed it")
+        XCTAssertFalse(app.staticTexts["Find anything"].exists, "its × closed it")
+        XCTAssertTrue(app.staticTexts["Your Flipboard"].waitForExistence(timeout: 5), "and the Flipboard's is next, which takes no press")
         browse.tap()
         XCTAssertTrue(app.textFields["browseSearch"].waitForExistence(timeout: 5), "Browse opened")
         snapshot("09 Browse")
@@ -112,8 +113,8 @@ final class FirstRunUITests: XCTestCase {
         snapshot("12 Settings, About")
     }
 
-    /// The second launch of someone new, on Today: Browse's tip alone, and the Calendar's only once that one is gone (until
-    /// 1.0.0 both came at once, one lying on the other). Closed with its ×, or left up when the app was closed.
+    /// The second launch of someone new, on Today: Browse's tip alone, the Flipboard's once that one is gone, and then the Calendar's (until
+    /// 1.0.0 two came at once, one lying on the other). Closed with their ×, or left up when the app was closed.
     func testASecondLaunchShowsOneTipAtATime() {
         for closed in [true, false] {
             app.launchEnvironment["HITLIST_STORE_SUFFIX"] = "firstrun-\(UUID().uuidString.prefix(8))"
@@ -129,24 +130,48 @@ final class FirstRunUITests: XCTestCase {
             snapshot("Second launch, one tip, \(closed ? "to be closed" : "left up")")
             XCTAssertTrue(tipPoints(at: app.buttons["tab-browse"].firstMatch), "it points at Browse")
             XCTAssertFalse(tipPoints(at: app.buttons["tab-inbox"].firstMatch), "and at nothing else")
-            if closed {
-                app.buttons["Dismiss tip"].firstMatch.tap()
-            } else {
+            func closeIt() {
+                guard !closed else { return app.buttons["Dismiss tip"].firstMatch.tap() }
                 app.terminate()
-                app.launch()
-                app.buttons["tab-today"].firstMatch.tap()
+                app.launch() // on Today again: a tap would close what is to be seen
             }
+            closeIt()
+            XCTAssertTrue(app.staticTexts["Your Flipboard"].waitForExistence(timeout: 8), "then the Flipboard's")
+            XCTAssertFalse(app.staticTexts["See your calendar here"].waitForExistence(timeout: 2), "and no other under it")
+            XCTAssertEqual(app.buttons.matching(identifier: "Dismiss tip").count, 1)
+            snapshot("Then the Flipboard's, \(closed ? "after ×" : "on the next launch")")
+            XCTAssertTrue(tipPoints(at: app.buttons["tab-today"].firstMatch), "it points at Today")
+            closeIt()
             XCTAssertTrue(app.staticTexts["See your calendar here"].waitForExistence(timeout: 8), "then the Calendar's")
-            XCTAssertFalse(app.staticTexts["Find anything"].exists)
+            XCTAssertFalse(app.staticTexts["Find anything"].exists || app.staticTexts["Your Flipboard"].exists)
             XCTAssertEqual(app.buttons.matching(identifier: "Dismiss tip").count, 1)
             snapshot("Then the Calendar's, \(closed ? "after ×" : "on the next launch")")
             app.terminate()
         }
     }
 
+    /// The Flipboard's tip says to hold Today. The finger that does gets the Flipboard at once, no tip closed by it first; then it has been told.
+    func testWhatTheFlipboardsTipSaysWorksWhileItIsUp() {
+        app.launch()
+        let today = app.buttons["tab-today"].firstMatch, told = app.staticTexts["Your Flipboard"]
+        XCTAssertTrue(today.waitForExistence(timeout: 15))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Find anything"].waitForExistence(timeout: 8))
+        app.buttons["Dismiss tip"].firstMatch.tap()
+        XCTAssertTrue(told.waitForExistence(timeout: 8))
+        today.press(forDuration: 1)
+        XCTAssertTrue(app.navigationBars["Flipboard"].waitForExistence(timeout: 5))
+        XCTAssertTrue(told.waitForNonExistence(timeout: 3))
+        today.tap()
+        XCTAssertTrue(app.navigationBars["Today"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["See your calendar here"].waitForExistence(timeout: 8), "the next one's turn")
+        XCTAssertFalse(told.exists)
+    }
+
     // MARK: Helpers
 
-    /// Whether a popover's arrow ends over `control` in the bar at the bottom: just under the popover's edge the screen has its color
+    /// Whether a tip's arrow ends over `control` in the bar at the bottom: just under the tip's edge the screen has its color
     /// there and not half a control's width to the left.
     private func tipPoints(at control: XCUIElement) -> Bool {
         guard let image = XCUIScreen.main.screenshot().image.cgImage else { return false }
@@ -167,7 +192,7 @@ final class FirstRunUITests: XCTestCase {
     /// not reach the accessibility tree; its contents do.)
     private var tip: XCUIElement {
         let titles = ["Type it naturally", "Keep words as text", "Find anything", "Flip it when done", "Add to a day",
-                      "Swipe to sort", "Switches stay here", "See your calendar here"]
+                      "Swipe to sort", "Switches stay here", "See your calendar here", "Your Flipboard"]
         return app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == 'Dismiss tip' OR label IN %@", titles)).firstMatch
     }

@@ -5,11 +5,11 @@ import Foundation
 /// that comes from anywhere else (Siri, the ring, Claude, the share sheet, an import, sync), a sub-task and a switch
 /// make none.
 ///
-/// `HITList/Resources/Sounds/`, 44.1 kHz mono .caf, 5 to 7 dB under the completion's: adding is the smaller of the two
-/// moments, and comes in runs.
-/// `load` 270 ms, the default since 1.0.4 (brief 245): "chk-chk", something small drawn back and let go. `pump` 290 ms, the
-/// same, larger and lower. Both are made by `dev/sounds/make.py`, which says how and why.
-/// `drop` 150 ms, the default of 1.0.3. `tap` 90 ms, drier.
+/// `HITList/Resources/Sounds/`, 44.1 kHz mono .caf:
+/// `load`, the default, and `pump`: two of the five that `dev/sounds/cartoon.py` draws (1.0.5). The default is 1.0.4's own,
+///   which "felt like it fit in a Todolist app" (George), with its two clacks the other way round, as they had asked: the deep
+///   one first, the light one second. As with `CompletionSound`, the raw values stay, and the script writes the names.
+/// `drop` 150 ms, the default of 1.0.3. `tap` 90 ms, drier. Both 7 dB under Bubble.
 enum AddSound: String, CaseIterable, Identifiable {
     case load, pump, drop, tap, none
 
@@ -21,7 +21,7 @@ enum AddSound: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .load: "Load"
-        case .pump: "Pump"
+        case .pump: "Double drop"
         case .drop: "Drop"
         case .tap: "Tap"
         case .none: "None"
