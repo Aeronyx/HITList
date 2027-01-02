@@ -527,7 +527,7 @@ final class SyncEngineAskingTests: XCTestCase {
         }
         _ = await sync.value
         await until("armed") { phone.board.nextTry != nil }
-        XCTAssertEqual(try XCTUnwrap(phone.clock.untilNext), 300)
+        await until("the long one is counted") { phone.clock.untilNext == 300 } // a moment after it is announced
         XCTAssertGreaterThan(try XCTUnwrap(phone.board.nextTry).timeIntervalSinceNow, 200)
         phone.place.inFront(true)
         phone.engine.seenChanged()

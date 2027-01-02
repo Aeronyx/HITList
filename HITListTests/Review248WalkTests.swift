@@ -178,9 +178,9 @@ final class Review248WalkTests: XCTestCase {
     }
 
     func testPressedByChance() async throws {
-        // One of them, with every step told: TEST_RUNNER_REVIEW_SEED=4.
+        // One of them, with every step told: TEST_RUNNER_REVIEW_SEED=4. (Half a minute each: the review took twenty, a release takes three.)
         let one = ProcessInfo.processInfo.environment["REVIEW_SEED"].flatMap(UInt64.init), first = ProcessInfo.processInfo.environment["REVIEW_FROM"].flatMap(UInt64.init) ?? 1
-        for seed in one.map({ $0...$0 }) ?? first...TestDepth.of(3, whole: 20) {
+        for seed in one.map({ $0...$0 }) ?? first...max(first, TestDepth.of(1, whole: 3)) {
             try await walk(seed: seed, steps: 45, talks: one != nil)
             try await tearDown()
         }

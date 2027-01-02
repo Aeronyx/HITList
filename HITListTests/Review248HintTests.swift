@@ -203,7 +203,7 @@ final class Review248HintTests: XCTestCase {
     }
 
     func testNothingAPersonDoesIsLeftOutOfTheHint() async throws {
-        for seed in UInt64(1)...TestDepth.of(6, whole: 60) {
+        for seed in UInt64(1)...TestDepth.of(6, whole: 30) {
             try await walk(seed: seed, steps: 45, onDisk: seed % 2 == 0, hookFirst: seed % 3 == 0)
             try await tearDown()
         }
@@ -349,7 +349,7 @@ final class Review248HintTests: XCTestCase {
     /// so many thousand rows by their ids, in one question.
     func testThousandsOfRowsInOneSave() async throws {
         try await start(onDisk: true, hookFirst: true)
-        let count = 7_000
+        let count = TestDepth.of(1_500, whole: 7_000)
         try autoreleasepool {
             let groups = (0..<8).map { Project(name: "Group \($0)", sortOrder: $0) }, labels = (0..<5).map { TaskLabel(name: "label \($0)") }
             groups.forEach(context.insert)

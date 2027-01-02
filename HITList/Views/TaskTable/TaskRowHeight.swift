@@ -99,8 +99,9 @@ struct TaskRowHeight {
 /// The lines a title takes.
 ///
 /// Most are told by the typesetter that `Text` asks too. Where that is not certain, SwiftUI is asked itself, once: a title whose line ends
-/// within half a point of its room, and scripts that break without spaces or run the other way (Thai, Korean, Hebrew …). A wrong guess would
-/// be a gap under a row, or a row cut off. Such a title, where it takes more than a line, is never ink either.
+/// within half a point of its room, scripts that break without spaces or run the other way (Thai, Korean, Hebrew …), and words with a soft
+/// hyphen in them, as web pages have. A wrong guess would be a gap under a row, or a row cut off. Such a title, where it takes more than a
+/// line, is never ink either.
 @MainActor
 enum TitleLines {
     static let line = LetterWidths.line(of: HITType.rowTitleFont)
@@ -134,10 +135,10 @@ enum TitleLines {
         return max(1, lines)
     }
 
-    /// Latin, Greek and Cyrillic, their punctuation, signs and emoji.
+    /// Latin, Greek and Cyrillic, their punctuation, signs and emoji. Not the soft hyphen (0xAD): `Text` breaks such a word in other places too.
     private static func isPlain(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.value {
-        case 0x20..<0x7F, 0xA0..<0x590, 0x1E00..<0x2000, 0x2010..<0x2028, 0x2030..<0x2060, 0x20A0..<0x20D0, 0x2100..<0x2C00, 0x200D, 0xFE0F, 0x1F000..<0x1FB00: true
+        case 0x20..<0x7F, 0xA0..<0xAD, 0xAE..<0x590, 0x1E00..<0x2000, 0x2010..<0x2028, 0x2030..<0x2060, 0x20A0..<0x20D0, 0x2100..<0x2C00, 0x200D, 0xFE0F, 0x1F000..<0x1FB00: true
         default: false
         }
     }

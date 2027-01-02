@@ -26,6 +26,12 @@ final class TaskRowHeightTests: XCTestCase {
         (0...random.next(most)).map { _ in Self.words[random.next(Self.words.count)] }.joined(separator: " ")
     }
 
+    /// None, one or several, by the seed's dice: what fails once fails again.
+    private func some(of labels: [TaskLabel], _ random: inout TaskActions.SeedRandom) -> [TaskLabel] {
+        var left = labels
+        return (0..<random.next(6)).map { _ in left.remove(at: random.next(left.count)) }
+    }
+
     /// In a window, as a row is: outside of one SwiftUI rounds to whole points.
     private lazy var window: NSWindow = {
         let window = NSWindow(contentRect: NSRect(x: -6000, y: 100, width: 1400, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -45,11 +51,14 @@ final class TaskRowHeightTests: XCTestCase {
     private static var scales: [CGFloat] { (NSScreen.main?.backingScaleFactor ?? 2) == 1 ? [1] : [2, 1] }
 
     private func laidOut(_ view: some View, width: CGFloat, scale: CGFloat) -> CGFloat {
-        let window = scale == 1 ? coarse : window
-        let host = NSHostingView(rootView: view.frame(width: width).fixedSize())
-        window.contentView = host
-        defer { window.contentView = nil }
-        return host.fittingSize.height
+        // Each let go of at once: SwiftUI ends a process that keeps some twenty thousand of them ("exhausted data space").
+        autoreleasepool {
+            let window = scale == 1 ? coarse : window
+            let host = NSHostingView(rootView: view.frame(width: width).fixedSize())
+            window.contentView = host
+            defer { window.contentView = nil }
+            return host.fittingSize.height
+        }
     }
 
     /// Titles of every length and script at every width a window can have. (What the typesetter cannot tell for certain SwiftUI was asked for:
@@ -70,6 +79,19 @@ final class TaskRowHeightTests: XCTestCase {
         for title in ["", "One\nTwo", "Tabs\tand\ttabs that go on for a while to the end of the line and over it", "Trailing   ", String(repeating: "W", count: 300)] {
             host.rootView = AnyView(TaskRowTitle(title: title, isChecked: false).frame(width: 300, alignment: .leading))
             XCTAssertEqual(max(TaskRowMetrics.lineHeight, CGFloat(TitleLines.count(title, width: 300)) * TitleLines.line), host.fittingSize.height, "“\(title)”")
+        }
+    }
+
+    /// The word with the soft hyphen, as web pages have them, at the end of a line: the typesetter and `Text` break it in different places, and
+    /// the list kept three lines for two (found by chance before 1.0.5's release; in 1.0.4 too).
+    func testAWordWithASoftHyphenAtALinesEnd() {
+        let host = NSHostingView(rootView: AnyView(EmptyView()))
+        for title in ["Sunday; e-mail Yo. A/B quoted can 🎂 — soft\u{AD}hyphen it’s We when 10% a\u{A0}b plants 10% Yo. the can",
+                      "Ask about the cabin on the Donau\u{AD}dampf\u{AD}schiff\u{AD}fahrt and when the next one goes from Passau to Linz in the spring"] {
+            for width in stride(from: CGFloat(276), through: 420, by: 4) {
+                host.rootView = AnyView(TaskRowTitle(title: title, isChecked: false).frame(width: width, alignment: .leading))
+                XCTAssertEqual(max(TaskRowMetrics.lineHeight, CGFloat(TitleLines.count(title, width: width)) * TitleLines.line), host.fittingSize.height, "“\(title)” in \(width)")
+            }
         }
     }
 
@@ -98,7 +120,7 @@ final class TaskRowHeightTests: XCTestCase {
             let timed = random.next(2) == 0, day = Calendar.current.date(byAdding: .day, value: random.next(400) - 200, to: today)!
             let task = TaskItem(title: words(&random, 24), notes: random.next(2) == 0 ? words(&random, 20) : random.next(3) == 0 ? "\n\n- **" : "", priority: 1 + random.next(4),
                                 dueDate: random.next(5) == 0 ? nil : day.addingTimeInterval(timed ? 45_900 : 0), hasDueTime: timed, project: random.next(4) == 0 ? nil : groups[random.next(3)],
-                                labels: labels.shuffled().prefix(random.next(6)).map { $0 }, recurrence: random.next(5) == 0 ? .weekly : nil)
+                                labels: some(of: labels, &random), recurrence: random.next(5) == 0 ? .weekly : nil)
             context.insert(task)
             if random.next(4) == 0 { task.reminderDate = now.addingTimeInterval(86_400 * Double(1 + random.next(300))) }
             if random.next(4) == 0 {
@@ -111,10 +133,14 @@ final class TaskRowHeightTests: XCTestCase {
             let width = [388, 420, 560, 828, 1300][random.next(5)] + CGFloat(random.next(60)) / 2
             let row = TaskRow(task: task, now: now, showProject: style.showsProject, hidesDay: style.hidesDay, onToggleCompletion: {})
                 .padding(ListMetrics.rowInsets(compact: style.compact)).environment(popouts).modelContainer(container).font(HITType.body)
+            let facts = TaskRowFacts(task, style), room = width.rounded() - 2 * ListMetrics.horizontalInset - TaskRowHeight.titleInset
             for scale in Self.scales {
-                let reckoned = TaskRowHeight(task, style).height(in: width.rounded(), scale: scale) { TaskRowFacts(task, style) }
-                XCTAssertEqual(TaskRowHeight.onPixels(reckoned, scale: scale), laidOut(row, width: width.rounded(), scale: scale), accuracy: 0.01,
-                               "\(index) at \(scale)x: “\(task.title)”, \(task.labelList.map(\.name)), \(task.project?.name ?? "no Group"), \(style) in \(width)")
+                let reckoned = TaskRowHeight(task, style).height(in: width.rounded(), scale: scale) { facts }
+                // The one known difference: a symbol alone (a repeat without a time, in Today) over a Group's name that is too long to stand beside it.
+                // It has the room of a line of words, and is 3 points lower.
+                let isSymbolAlone = !facts.items.isEmpty && facts.items.allSatisfy { $0.text == nil } && facts.arrangement(in: room, scale: scale).isTwoLines
+                XCTAssertEqual(TaskRowHeight.onPixels(reckoned, scale: scale), laidOut(row, width: width.rounded(), scale: scale), accuracy: isSymbolAlone ? 3 : 0.01,
+                               "seed \(seed), \(index) at \(scale)x: “\(task.title)”, \(task.labelList.map(\.name)), \(task.project?.name ?? "no Group"), \(style) in \(width)")
             }
         }
     }

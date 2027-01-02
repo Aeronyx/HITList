@@ -35,6 +35,10 @@ Sounds:
 - **New sounds, a cartoon's this time.** Completing a task is a ricochet that whistles away; adding one is the soft loading sound of before with its two clacks the other way round. Settings → Extras has another of each: a fairground bell
   (Bullseye) and two small drops. Classic still brings back Bubble and Drop.
 
+Also:
+
+- Mac: a title with a soft hyphen in it, as words copied from a web page can have, no longer leaves an empty line in its row.
+
 ## 1.0.4 — build 42, 2026-12-31
 
 George's notes on 1.0.3, and the reviews 1.0.3 went out without (round 45, `dev/briefs/ROUND-45.md`).
