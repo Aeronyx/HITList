@@ -359,6 +359,35 @@ final class HolidayEffectsTests: XCTestCase {
         XCTAssertEqual(gone, 0)
     }
 
+    /// The overlay's own view has the visitor and nothing else to draw: the bursts are layers.
+    func testTheOverlaysViewDrawsTheVisitorAndNothingElse() throws {
+        func painted(_ stage: DelightStage) throws -> Int {
+            let renderer = ImageRenderer(content: DelightStageView(stage: stage).frame(width: 500, height: 240))
+            renderer.scale = 1
+            guard let image = renderer.cgImage else { return 0 }
+            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            let context = try XCTUnwrap(CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return stride(from: 3, to: pixels.count, by: 4).filter { pixels[$0] > 20 }.count
+        }
+        let burst = DelightStage()
+        burst.play(CompletionCelebration(burst: .snow, visitor: false), at: CGPoint(x: 200, y: 100))
+        XCTAssertFalse(burst.model.isIdle)
+        XCTAssertEqual(try painted(burst), 0)
+        var seen = 0
+        // It crosses in two seconds: on a busy machine another one sets out.
+        for _ in 0..<10 where seen == 0 {
+            let stage = DelightStage()
+            stage.play(CompletionCelebration(burst: .snow, visitor: true), at: CGPoint(x: 200, y: 100))
+            for _ in 0..<10 where seen == 0 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+                seen = try painted(stage)
+            }
+        }
+        XCTAssertGreaterThan(seen, 20)
+    }
+
     #if os(macOS)
     // MARK: - The Mac overlay
 
@@ -379,6 +408,9 @@ final class HolidayEffectsTests: XCTestCase {
         XCTAssertTrue(panel.ignoresMouseEvents)
         XCTAssertFalse(panel.canBecomeKey)
         XCTAssertFalse(panel.isOpaque)
+        // The rare visitor's canvas fills it.
+        let ground = try XCTUnwrap(panel.contentView)
+        XCTAssertEqual(ground.subviews.first?.frame, ground.bounds)
         overlay.hide()
         XCTAssertFalse(host.childWindows?.contains(panel) == true)
         XCTAssertFalse(panel.isVisible)
