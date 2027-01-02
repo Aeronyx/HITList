@@ -32,6 +32,8 @@ The memory folder loads into every session in this folder and holds the same rul
   large import gains by it; it wants the two reviewers of any change to how a store moves).
 - **CI**: a push gets everyday depth and each night the whole; it waits for a machine, which GitHub often has not: a run that failed with no step run is started again (`gh run rerun`), not investigated. What macOS 26 and iOS 26 do is asked with a
   temporary `probe/…` branch (half an hour; George's word is needed for a push, and was given for round 46). What round 46's finished tree did there is in `ROUND-46.md`.
+- **One test fails now and then on GitHub's macOS 26 alone**: `InlineAddRoomTests/testTheCardStaysWholeAsItGrows` (rounds 45 and 46; a glide drawn in one step, though the film's own check calls it smooth). The app's code passed it there twice on the same
+  day. Next time something in that list is touched: find out whether a slow Mac on 26 really shows a jump, or make the test measure the machine first.
 - **One test wanted a second try in 1.0.4's release**: `SyncLedgerStoreTests/testTheFileCheckTellsDamageFromSoundFromMissing`, "unable to open database file (14)" for a file just
   written. The app's answer to that is the careful one ("not now", nothing moved). Seen once, cause not known; if it comes back, count the test process's open files first (256 is the limit).
 - **Not known here**: what `ROUND-46.md` lists as not proven (the sounds to an ear; a tap's answer, the hold on Today and the fireworks on a real iPhone), and from `ROUND-45.md` a push that launches the app on a real
