@@ -66,8 +66,8 @@ One reviewer for 248. The supervisor's own: the merge, the suites, GitHub's macO
   | Mac, adding | 126 to 184 | 16 to 19 |
 
 - **248, sync.** An added task was told to the engine as "everything", as nobody held its row when the save was over: the whole store was read and compared before the task left. The observer takes the keys of the new and the
-  changed rows down before the save now, as it always did for deleted ones, and asks no row after it. (The first version held the rows until then; replaced after GitHub's iOS 26 ended a test over a row read at the wrong time, though that was the
-  test's own doing.) A save that deletes something still says "everything".
+  changed rows down before the save now, as it always did for deleted ones. A row that only the store changed, as it let go of one that was deleted, is asked for its id afterwards where somebody holds it, as in 1.0.4; where nobody does, the
+  save says "everything", as it did. (The first version held all rows until the save was over; the second asked none afterwards and was worse than 1.0.4 at undoing an import, which three tests said.)
 - **249 The Flipboard** stands at the top left of Inbox, Today and Upcoming (lit on its own page, where it leads back), and behind Today: held for 0.4 s the button turns over (`TabCard`, `TabHold`). Nothing stands at the bottom left; toasts
   have their place of 1.0.3 again. A tip says it once.
 - **249 The lock.** A hidden task's row ends its title's line with a small gray lock and no longer writes the label out; in quick add the finished "@private" is light gray with the lock. The cyan is gone.

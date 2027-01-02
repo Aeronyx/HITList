@@ -83,13 +83,18 @@ enum SyncSaveHints {
             keys.formUnion(named)
         }
         if let written {
-            // No row is asked now that the save is over. More new rows than were taken down, or a changed one that was not, is a doubt:
-            // somebody who heard of the save later changed it.
+            // More new rows than were taken down is a doubt: somebody who heard of the save later made one.
             guard inserted.count <= written.inserted.count else { return .everything }
             if !inserted.isEmpty { keys.formUnion(written.inserted) }
             for id in updated {
-                guard let key = written.changed[id] else { return .everything }
-                keys.insert(key)
+                if let key = written.changed[id] {
+                    keys.insert(key)
+                } else if let context, let model = SyncRecordMapping.models[id.entityName], let key = key(of: id, as: model, in: context) {
+                    // One that nobody changed but the store, as it let go of a row that was deleted: asked itself, where somebody holds it.
+                    keys.insert(key)
+                } else {
+                    return .everything
+                }
             }
             return keys.isEmpty ? .unrelated : .keys(keys)
         }
@@ -127,8 +132,7 @@ enum SyncSaveHints {
 
     /// Read at `willSave`, as `deletedKeys` is. A context keeps none of its rows: a new task that nobody else held (quick add's, Siri's) and the
     /// Group it went into were gone before `didSave` was posted, which could then only say "everything", and for every task that was added the
-    /// brain read and compared the whole store first, half a second at 5,000 tasks, before the task was on its way (round 46). To hold the rows
-    /// until then, and ask them, ended the app on iOS 26.
+    /// brain read and compared the whole store first, half a second at 5,000 tasks, before the task was on its way (round 46).
     static func writtenKeys(in context: ModelContext) -> Written {
         var written = Written()
         for model in context.insertedModelsArray {
