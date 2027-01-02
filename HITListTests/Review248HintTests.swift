@@ -1,5 +1,6 @@
 import XCTest
 import SwiftData
+import SQLite3
 import HITListCore
 @testable import HITList
 
@@ -201,5 +202,112 @@ final class Review248HintTests: XCTestCase {
             try await walk(seed: seed, steps: 45, onDisk: seed % 2 == 0, hookFirst: seed % 3 == 0)
             try await tearDown()
         }
+    }
+
+    // MARK: Saves that go wrong, or into one another
+
+    /// A save that is refused (a full disk), taken back or left for the next one: what is there in the end is told of, and nothing twice.
+    func testASaveThatIsRefusedAndTriedAgain() async throws {
+        try await start(onDisk: true, hookFirst: true)
+        let file = try XCTUnwrap(folder).appending(path: "HITList.store")
+        func sql(_ words: String) {
+            var db: OpaquePointer?
+            XCTAssertEqual(sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+            defer { sqlite3_close(db) }
+            XCTAssertEqual(sqlite3_exec(db, words, nil, nil, nil), SQLITE_OK, words)
+        }
+        func check(_ what: String, waiting: Int) async {
+            await device.engine.settle()
+            let told = await device.status.waiting
+            await device.engine.core.localChanged(nil)
+            let whole = await device.status.waiting
+            XCTAssertEqual(told, whole, what)
+            XCTAssertEqual(whole, waiting, what)
+        }
+        let kinds = ["insert", "update", "delete"]
+        func refuse() { for kind in kinds { sql("create trigger no_\(kind) before \(kind) on ZTASKITEM begin select abs(-9223372036854775807 - 1); end;") } }
+        func allow() { for kind in kinds { sql("drop trigger no_\(kind);") } }
+        let parser = QuickAddParser(knownProjects: [], knownLabels: [])
+        func add(_ text: String) throws { _ = try SeveralTasks.add([QuickAddDraft(context: .today, text: text)], parser: parser, groups: [], in: context) }
+        try add("Kept")
+        try await device.sync()
+        // Refused as it is added, and added once more with room.
+        refuse()
+        XCTAssertThrowsError(try add("Milk #Shop @buy"))
+        await check("refused", waiting: 0)
+        allow()
+        try add("Milk #Shop @buy")
+        await check("added with room", waiting: 3)
+        XCTAssertEqual(all(TaskItem.self).filter { $0.title == "Milk" }.count, 1)
+        try await device.sync()
+        // Completed while nothing can be saved: it stays completed, unsaved, and goes with the next save that can.
+        refuse()
+        try autoreleasepool {
+            let kept = try XCTUnwrap(all(TaskItem.self).first { $0.title == "Kept" })
+            TaskActions.toggleCompletion(kept, in: context)
+        }
+        await check("completed and refused", waiting: 0)
+        allow()
+        try add("Later")
+        await check("with the next save", waiting: 2)
+        try await device.sync()
+        // A deletion that is refused and made again.
+        refuse()
+        try autoreleasepool { TaskActions.delete(try XCTUnwrap(all(TaskItem.self).first { $0.title == "Later" }), in: context) }
+        allow()
+        try context.save()
+        await check("deleted in the end", waiting: 1)
+        try await device.sync()
+        let alive = await cloud.records().filter { !$0.record.isDeleted && $0.key.type == "TaskItem" }.compactMap { $0.record["title"] }
+        XCTAssertEqual(Set(alive), [.string("Kept"), .string("Milk")])
+        let kept = await cloud.records().first { $0.record["title"] == .string("Kept") }
+        XCTAssertEqual(kept?.record["isCompleted"], .bool(true))
+    }
+
+    /// Somebody who hears of a save before sync does saves something else in the same context at once, and somebody else in a context of their
+    /// own: every row of all three is told of.
+    func testSavesInsideOfASave() async throws {
+        cloud = FakeCloud()
+        let container = ModelContainerFactory.preview()
+        var nested = 0
+        // Told before the engine, which comes later.
+        let token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { note in
+            // The ledger's saves are told of too, on threads of their own.
+            guard Thread.isMainThread else { return }
+            MainActor.assumeIsolated {
+                guard let saving = note.object as? ModelContext, saving.container === container, saving === container.mainContext, nested < 3 else { return }
+                nested += 1
+                autoreleasepool { saving.insert(TaskItem(title: "Nested \(nested)")) }
+                try? saving.save()
+                let other = ModelContext(container)
+                other.insert(TaskItem(title: "Nested elsewhere \(nested)"))
+                try? other.save()
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        nested = 99
+        device = Device("A", cloud: cloud, container: container)
+        device.engine.echo = { _ in }
+        await device.start()
+        try await device.sync()
+        for round in 0..<4 {
+            nested = 0
+            try autoreleasepool {
+                let group = Project(name: "Group \(round)")
+                context.insert(group)
+                context.insert(TaskItem(title: "Outer \(round)", project: group))
+                if round > 1, let first = all(TaskItem.self).first(where: { $0.title == "Outer 0" }) { context.delete(first) }
+                try context.save()
+            }
+            await device.engine.settle()
+            let told = await device.status.waiting
+            await device.engine.core.localChanged(nil)
+            let whole = await device.status.waiting
+            XCTAssertEqual(told, whole, "round \(round)")
+            XCTAssertGreaterThanOrEqual(whole, 8, "round \(round)")
+            try await device.sync()
+        }
+        let here = try await device.engine.store.records(), there = await cloud.records().filter { !$0.record.isDeleted && $0.key.type != "Meta" }
+        XCTAssertEqual(Set(here.map(\.key)), Set(there.map(\.key)))
     }
 }

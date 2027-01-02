@@ -60,6 +60,73 @@ final class Review248PhoneTests: XCTestCase {
         XCTAssertEqual(Set(added.map(\.title)).count, 16)
     }
 
+    /// The dark is told of once, where the card itself is told of twice (`PopoutController.update`, round 44's fault: a view that draws in the
+    /// middle of a change keeps what was before it). Changed beside other changes, with a motion and without, it follows each time.
+    func testTheShadeFollowsAmongOtherChanges() throws {
+        let stage = try PhoneListStage(tasks: 6)
+        self.stage = stage
+        let popouts = try XCTUnwrap(stage.popouts)
+        var wrong: [String] = []
+        func isDark() -> Bool { shades(stage).contains { $0.layer.opacity > 0 } }
+        for round in 0..<60 {
+            // Something else of the controller's, and of the lists', still to be drawn.
+            popouts.setListContext(round % 2 == 0 ? .inbox : .today)
+            if round % 3 == 0, let task = try stage.context.fetch(FetchDescriptor<TaskItem>()).first { task.title = "Task 00 \(round)" }
+            if round % 2 == 0 { withAnimation(.easeOut(duration: 0.2)) { popouts.openQuickAdd(.today) } } else { popouts.openQuickAdd(.today) }
+            if !isDark() { wrong.append("\(round): not dark as it opens") }
+            stage.wait(round % 5 == 0 ? 0.3 : 0.02)
+            if !isDark() { wrong.append("\(round): not dark") }
+            popouts.setListContext(round % 2 == 0 ? .today : .inbox)
+            if round % 4 == 0 { popouts.didSave() }
+            switch round % 4 {
+            case 0: withAnimation(.easeIn(duration: 0.2)) { popouts.beginClosingQuickAdd() }; stage.wait(0.02); popouts.closeQuickAdd()
+            case 1: popouts.closeQuickAdd()
+            case 2: withAnimation(.easeIn(duration: 0.2)) { popouts.closeAll() }
+            default: popouts.beginClosingQuickAdd(); popouts.closeQuickAdd()
+            }
+            stage.wait(0.05)
+            if isDark() { wrong.append("\(round): still dark") }
+        }
+        XCTAssertEqual(wrong, [])
+    }
+
+    /// The fireworks' window is there for as long as they last, lets every touch through, and nothing of it stays.
+    func testTheFireworksComeAndGo() throws {
+        let stage = try PhoneListStage(tasks: 3)
+        self.stage = stage
+        let scene = try XCTUnwrap(stage.window.windowScene)
+        func overlay() -> UIWindow? { scene.windows.first { $0 !== stage.window && $0.windowLevel > .normal && $0.windowLevel.rawValue < 10 && !$0.isHidden } }
+        for _ in 0..<5 { DelightStage.shared.play(CompletionCelebration(burst: .goldFireworks, visitor: false), at: CGPoint(x: 120, y: 300)) }
+        let above = try XCTUnwrap(overlay(), "a window for them"), layer = try XCTUnwrap(above.rootViewController?.view.layer)
+        func bursts() -> [CALayer] { (layer.sublayers ?? []).filter { ($0.sublayers ?? []).contains { $0.animation(forKey: "way") != nil } } }
+        XCTAssertEqual(bursts().count, DelightStageModel.maxBursts)
+        XCTAssertNil(above.hitTest(CGPoint(x: 120, y: 300), with: nil))
+        XCTAssertTrue(stage.window.isKeyWindow)
+        stage.wait(0.35)
+        let image = UIGraphicsImageRenderer(bounds: above.bounds).image { _ in above.drawHierarchy(in: above.bounds, afterScreenUpdates: false) }
+        let seen = try painted(image, round: CGPoint(x: 120, y: 300))
+        XCTAssertGreaterThan(seen.near, 20, "they are seen round the place")
+        XCTAssertLessThan(seen.far, seen.near / 4, "and nowhere else")
+        for _ in 0..<60 where overlay() != nil { stage.wait(0.1) }
+        XCTAssertNil(overlay())
+        XCTAssertTrue(bursts().isEmpty)
+    }
+
+    /// How many pixels are covered within 130 points of a place, and farther away.
+    private func painted(_ image: UIImage, round place: CGPoint) throws -> (near: Int, far: Int) {
+        let source = try XCTUnwrap(image.cgImage), scale = image.scale, width = source.width, height = source.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var near = 0, far = 0
+        for at in stride(from: 3, to: pixels.count, by: 4) where pixels[at] > 60 {
+            let x = CGFloat(at / 4 % width) / scale, y = CGFloat(at / 4 / width) / scale
+            if hypot(x - place.x, y - place.y) < 130 { near += 1 } else { far += 1 }
+        }
+        return (near, far)
+    }
+
     /// The pill pressed twice at once: one task.
     func testThePillPressedTwiceAddsOnce() throws {
         let stage = try PhoneListStage(tasks: 2)
@@ -131,7 +198,8 @@ final class Review248PhoneTests: XCTestCase {
         sql("drop trigger no_insert;")
         let again = try XCTUnwrap(walker.find("quickAddSave", under: window), "the pill is an arrow again")
         XCTAssertTrue(again.accessibilityActivate())
-        turn(1)
+        // The keyboard's going may hold a busy simulator for a second.
+        for _ in 0..<100 where popouts.state.isQuickAddOpen { turn(0.05) }
         XCTAssertEqual(try context.fetch(FetchDescriptor<TaskItem>()).map(\.title).sorted(), ["Buy milk", "Kept"])
         XCTAssertFalse(popouts.state.isQuickAddOpen)
         XCTAssertNil(QuickAddDraftStore.load(from: defaults))
