@@ -48,3 +48,47 @@ Their store: 5,076 tasks in 8 Groups with 5 labels, about 4,800 of them complete
 | 250 | The two gun sounds, from real recordings | `dev/sounds`, `Resources/Sounds`, the sounds' names |
 
 One reviewer for 248. The supervisor's own: the merge, the suites, GitHub's macOS 26, pictures, the page George listens to.
+
+## What became of it
+
+- **248 Taps.** The circle was filled in the same turn as the save, the list's new rows, the sound and the toast, so nothing was seen before all of them were done. What made it long was the first burst of a holiday: a SwiftUI
+  canvas needs a program built for the graphics processor the first time a shape is drawn, and the main thread waits for it (0.36 to 0.47 s on a fresh simulator; the programs are kept, which fits "after a moment … smooth"). Now
+  a tap is answered first, by itself (`TapAnswer`: the circle, `CATransaction.flush()`, then the work, in one call), the bursts are Core Animation's (`BurstLayer`, the same to the eye, moment by moment), and sounds load and start off the
+  main thread. What the lists read is no longer told of every added task and every setting written (`inlineKey`, `AppGroup.notes`). `TapWatch` writes a line to the sync log when an answer comes later than 0.25 s.
+
+  | Optimized build, George's shape of store, New Year's | 1.0.4 | now |
+  |---|---|---|
+  | iPhone simulator, the first completion after installing | 359 to 471 ms | 2 |
+  | iPhone simulator, completing | 63 to 136 | 1 to 3 |
+  | iPhone simulator, adding | 120 to 199 | 5 to 11 |
+  | iPhone simulator, the first "+" of a launch, until anything changes | 463 to 492 | 7 to 25 |
+  | Mac, completing | 84 to 141 | 9 to 23 |
+  | Mac, adding | 126 to 184 | 16 to 19 |
+
+- **248, sync.** An added task was told to the engine as "everything", as nobody held its row when the save was over: the whole store was read and compared before the task left. The observer holds the rows for the length of the save now.
+- **249 The Flipboard** stands at the top left of Inbox, Today and Upcoming (lit on its own page, where it leads back), and behind Today: held for 0.4 s the button turns over (`TabCard`, `TabHold`). Nothing stands at the bottom left; toasts
+  have their place of 1.0.3 again. A tip says it once.
+- **249 The lock.** A hidden task's row ends its title's line with a small gray lock and no longer writes the label out; in quick add the finished "@private" is light gray with the lock. The cyan is gone.
+- **250 Sounds**, cut from nine CC0 recordings (`dev/sounds/guns.py`, `dev/sounds/recordings/`): four shots and four loads, deep clack first and bright one second. George picks by ear; the app has Pistol and Silenced, Slide and Magazine until then.
+- **The review of 248** (one reviewer, told to lose a task): no task lost or doubled on any road, in 20 walks through the whole Mac app beside a second device and 60 walks of saves against the engine's hints. One real fault: the second click of
+  a double click on the circle in an open task opened it again, under a toast that said Completed. Mended, with the log's line said once, the shade that can't stay without a card, and a refused save's rows let go.
+
+## Decided by the supervisor and the builders (George's to reverse)
+
+- **The circle** fills without its swirl, and its pop follows the save. The iPhone's add button shows a check for about 0.15 s before the card goes; the "+" darkens the screen before the card is there; the Mac's card empties at once.
+- **A sound** more than 0.6 s late is left out.
+- **Holding Today** takes 0.4 s; at the accessibility text sizes there is no hold (the system shows the button large there). The lit button at the top left leads back to the page one came from, the bar's "Flipboard" to Today.
+- **The tip** comes to everybody once, after Browse's. On the folded Duo the button stands in the system's column, where Back stands.
+- **The lock**: on a row VoiceOver says "hidden from Claude" instead of the label's name. Upcoming's week blocks and the widgets show no lock.
+- **How loud**: the shot has 72 % of the old one's loudness in a room, the load 113 %; the two are equally loud (`LOUD` in `guns.py`).
+
+## Not proven
+
+- Nothing ran on George's iPhone: the answer there, the bump of the hold, and the first fireworks on a real graphics processor. George's full second was not reproduced; the worst seen was half of one.
+- The sounds to an ear. Headphones that wake slowly were only pretended. VoiceOver was read by its elements, not listened to.
+
+## Left open
+
+- As the iPhone's quick-add card closes, a black band shows behind the leaving keyboard for about 0.1 s (1.0.4 too).
+- The first keyboard of a launch still takes the system up to half a second.
+- Where no list animates the row (sub-tasks, search results, the Duo's next days) a quick second press opens the task again, as in 1.0.4; the circle stays filled for the rest of the 0.4 s.

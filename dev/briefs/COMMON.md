@@ -70,6 +70,22 @@ Simulator tool using that UDID, and run iOS tests as `SIMULATOR=HITList-NN scrip
 `xcrun simctl shutdown <UDID>` then `xcrun simctl delete <UDID>`, and say so in the report. Never touch another
 session's simulator, never quit George's `/Applications/HITList.app`, and quit any Debug Mac app you started.
 
+## Round 46 record (what the next builders need to know)
+
+- **A tap is answered first** (`TapAnswer.give(_:answer:then:)`, `@PressAnswer` for a circle): what the finger is told is drawn and flushed by itself, and the save, the list, the toast and the rest follow in the same call. Any new way to complete or
+  add goes through it. Nothing may come between the two, and the guard against a second press stands before everything else: after the first press the task *is* completed (the review's one fault).
+- **A SwiftUI `Canvas` or a new shader costs up to half a second the first time it is drawn on a device**, on the main thread. What celebrates a tap is layers and keyframes (`BurstLayer`).
+- **Nothing of a sound on the main thread** (`CompletionFeedback`): loading took 125 ms, starting 7 to 60.
+- **A write to `AppGroup.defaults` brings every view with an `@AppStorage` up to date**, whichever key it was. What the app notes for itself goes through `AppGroup.notes`.
+- **Lists read `popouts.inlineKey`**, never `popouts.state`: that is told of with every added task.
+- `ModelContext` keeps none of its rows: a row nobody holds is gone before `didSave`.
+- `-responseAutopilot YES -autopilotPlan taps` measures a tap's answer; `-seedGrownStore 150,4800,8,5` makes a store of George's shape (few Groups, many tasks in each); `ResponseSampler` takes the main thread's stacks from inside the app.
+- **The sync log's "Waiting to go" is the engine's time, not the main thread's.** The supervisor misread it and told George so.
+- Sounds: `dev/sounds/guns.py <folder> --install <shot> <other shot> <load> <other load>` puts a pick into the app; `measure.py --room` is the loudness to go by.
+- The Flipboard belongs to Today's button (`MobileTab.barButton`); screen tests open it with `XCUIApplication.openFlipboard` (`XCUIApplication+Flipboard.swift`).
+- Xcode 26 gives up on a sum of three `Int(…)` inside a closure: write it out.
+- A session's shell may stand in another checkout than one thinks: a commit of the briefs went to `master` that way. `git -C` or `cd` in every command.
+
 ## Round 46 (2027-01-02, night, for 1.0.5; briefs 248 to 250; `ROUND-46.md` says why and who owns what)
 
 1.0.4 (build 42) is released and is what everyone runs. George sleeps while you work, and decides in the morning.
