@@ -70,6 +70,18 @@ Simulator tool using that UDID, and run iOS tests as `SIMULATOR=HITList-NN scrip
 `xcrun simctl shutdown <UDID>` then `xcrun simctl delete <UDID>`, and say so in the report. Never touch another
 session's simulator, never quit George's `/Applications/HITList.app`, and quit any Debug Mac app you started.
 
+## Round 46 (2027-01-02, night, for 1.0.5; briefs 248 to 250; `ROUND-46.md` says why and who owns what)
+
+1.0.4 (build 42) is released and is what everyone runs. George sleeps while you work, and decides in the morning.
+
+- **Base**: the branch `round-46`: first command `git merge --ff-only round-46`. Then read no further than this file's two top sections, this block, the Round 45 record and block (its rules hold: commits, the project file, the real app, CloudKit,
+  words, American spelling) and your brief.
+- **Another development session of George's has priority on this Mac.** Everything heavy goes through the tool your prompt names (`hit`): one build or Mac run and one simulator at a time, and it waits while the other session works. Never start `xcodebuild`, `swift build`,
+  `swift test` or a simulator beside it. Think first, build seldom, and run the classes you touched, not the suites.
+- **No password dialogs, no permission dialogs**: nobody is awake to answer one. That rules out `lldb`, `sample`, `leaks`, `heap`, `vmmap`, `xctrace`, `screencapture` of anything but by the means the tests have, and turning on a system setting.
+- **No sound out loud**: George sleeps beside this Mac. Nothing plays above volume 0 (`-muteSounds YES`; tests are mute by themselves); never `afplay`.
+- **Report** (your final message, 60 lines at most) as in round 45.
+
 ## Round 45 record (what the next builders need to know)
 
 - **The Mac's lists are a table of our own** (`Views/TaskTable/`; the iPhone's and iPad's are the system's). It is told how tall every line is
