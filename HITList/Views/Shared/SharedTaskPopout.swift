@@ -91,6 +91,8 @@ struct SharedTaskPopout: View {
     @State private var discardOfferedAt = Date.distantPast
     @State private var isClosing = false
     @State private var completing = false
+    /// The card closes once the filled circle has been seen.
+    @State private var closing = PendingClose()
     @State private var pops = 0
     @State private var bodyHeight: CGFloat = 0
     @State private var confirmDelete = false
@@ -193,8 +195,12 @@ struct SharedTaskPopout: View {
         // The app is left, which iOS may then end, or the card is taken away: what was typed lands, as in your own task's editor (review 247).
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, !isClosing { commitOnLeaving(row) }
+            if phase == .background { closing.finish() }
         }
-        .onDisappear { if !isClosing { commitOnLeaving(row) } }
+        .onDisappear {
+            if !isClosing { commitOnLeaving(row) }
+            closing.finish()
+        }
         #if os(macOS)
         // ⌘Q with the editor open: what was typed lands, as in your own task's editor (the review of brief 220).
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
@@ -310,7 +316,7 @@ struct SharedTaskPopout: View {
                         .textFieldStyle(.plain)
                         .font(HITType.title2Bold)
                         .foregroundStyle(checked ? Theme.secondaryText : HITColor.text)
-                        .strikethrough(row.task.isCompleted, color: Theme.secondaryText)
+                        .strikethrough(row.task.isCompleted && !completing, color: Theme.secondaryText)
                         .lineLimit(1...6)
                         .frame(minHeight: EditorMetrics.titleLine, alignment: .leading)
                         .focused($titleFocused)
@@ -521,15 +527,15 @@ struct SharedTaskPopout: View {
             return
         }
         guard !completing else { return }
-        commit(row)
-        isClosing = true
-        if !reduceMotion { pops += 1 }
-        withAnimation(.easeOut(duration: 0.15)) { completing = true }
-        CompletionFeedback.shared.taskCompleted()
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 150 : 380))
-            guard let current = rows.row(row.id) else { popouts.closeSharedTask(); return }
-            do { try popouts.completeShared(current) } catch { popouts.closeSharedTask() }
+        TapAnswer.give(.completed) { completing = true } then: {
+            CompletionFeedback.shared.taskCompleted()
+            commit(row)
+            isClosing = true
+            if !reduceMotion { pops += 1 }
+            guard let current = rows.row(row.id) else { return popouts.closeSharedTask() }
+            do {
+                try popouts.completeShared(current) { closing.finish(after: .milliseconds(reduceMotion ? 150 : 380), $0) }
+            } catch { popouts.closeSharedTask() }
         }
     }
 

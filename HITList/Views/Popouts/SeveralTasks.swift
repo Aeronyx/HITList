@@ -21,8 +21,6 @@ struct SeveralTasks: Equatable {
         var places: Set<String> = []
         let waiting = Set(context.insertedModelsArray.map(\.persistentModelID))
         do {
-            let knownGroups = Set(try context.fetch(FetchDescriptor<Project>()).map(\.id))
-            let knownLabels = Set(try context.fetch(FetchDescriptor<TaskLabel>()).map(\.id))
             try TaskActions.savingOnce {
                 for draft in drafts {
                     let result = draft.resultWithATitle(parser)
@@ -40,9 +38,13 @@ struct SeveralTasks: Equatable {
                     }
                 }
             }
-            added.groups = try context.fetch(FetchDescriptor<Project>()).map(\.id).filter { !knownGroups.contains($0) }
-            added.labels = try context.fetch(FetchDescriptor<TaskLabel>()).map(\.id).filter { !knownLabels.contains($0) }
-            try context.save()
+            // What was made for them waits for its first save, as they do. (Found until 1.0.4 by reading all Groups and labels before and
+            // after: with every one of them come the ids of all its tasks.)
+            for made in context.insertedModelsArray where !waiting.contains(made.persistentModelID) {
+                if let group = made as? Project { added.groups.append(group.id) }
+                if let label = made as? TaskLabel { added.labels.append(label.id) }
+            }
+            try TapWatch.shared.piece("save") { try context.save() }
         } catch {
             context.takeBackNew(since: waiting)
             for ref in added.shared { rows.row(ref.taskID).map { try? rows.delete($0) } }

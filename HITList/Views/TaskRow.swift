@@ -59,9 +59,12 @@ struct TaskRow: View {
     }
 
     private var checkColor: Color {
-        if completionPhase != nil { return task.priorityValue == .p4 ? Theme.accent : task.priorityValue.color }
+        if completionPhase != nil { return Self.checked(task.priorityValue) }
         return task.isCompleted ? Theme.secondaryText : task.priorityValue.color
     }
+
+    /// The check of a task that is just being completed, yours and a shared one's.
+    static func checked(_ priority: Priority) -> Color { priority == .p4 ? Theme.accent : priority.color }
 
     var body: some View {
         TaskRowBox {
@@ -109,7 +112,7 @@ struct TaskRow: View {
     /// What the row draws: the check circle, the title, the description's first line and the meta line.
     private var row: some View {
         HStack(alignment: .top, spacing: TaskRowMetrics.checkGap) {
-            TaskRowCheckbox(isChecked: isChecked, color: checkColor, completing: completionPhase == .pending,
+            TaskRowCheckbox(isChecked: isChecked, color: checkColor, answer: Self.checked(task.priorityValue), completing: completionPhase == .pending,
                             accessibilityLabel: isChecked ? "Mark incomplete" : isSwitch ? "Flip switch" : "Complete task",
                             action: onToggleCompletion)
 
@@ -408,9 +411,14 @@ struct TaskRowGroupItem: View {
 
 /// The check circle a task row starts with, yours and a shared task's alike (brief 62): the priority's color, the
 /// celebrate pop and the delight on completing.
+///
+/// It answers its press by itself (round 46): filled in the next frame, alone in its row, and only then does the list hear of it, saves, and
+/// draws the rest. So no list can make it wait.
 struct TaskRowCheckbox: View {
     let isChecked: Bool
     let color: Color
+    /// The color of the check that answers the press: the one the list will give it.
+    let answer: Color
     /// The completion's first moment (`CompletionPhase.pending`).
     var completing = false
     let accessibilityLabel: String
@@ -418,21 +426,23 @@ struct TaskRowCheckbox: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @HITEffectsSetting private var effects
     @State private var pops = 0
+    @PressAnswer private var isAnswered
 
     var body: some View {
-        Button {
-            if !isChecked && !effects.calmMotion { pops += 1 }
-            action()
-        } label: {
-            Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+        let isFilled = isChecked || isAnswered
+        #if DEBUG || RESPONSE_PROBE
+        let _ = completing || isAnswered ? ResponseTaps.draws(.check) : ()
+        #endif
+        Button(action: press) {
+            Image(systemName: isFilled ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: TaskRowMetrics.checkSize, weight: TaskRowMetrics.checkWeight))
-                .foregroundStyle(color)
-                // The symbol swap only on completing; un-completing (and Reduce Motion) just cross-fades.
-                // No .symbolEffect(.bounce): the celebrate pop already scales this glyph, and a bounce
+                .foregroundStyle(isChecked || !isAnswered ? color : answer)
+                // The symbol swap only on completing other than by this circle (VoiceOver's action); un-completing (and Reduce Motion)
+                // just cross-fades. No .symbolEffect(.bounce): the celebrate pop already scales this glyph, and a bounce
                 // on top of it overshoots twice.
-                .contentTransition(isChecked && !reduceMotion ? .symbolEffect(.replace) : .opacity)
+                .contentTransition(isFilled && !reduceMotion ? .symbolEffect(.replace) : .opacity)
                 .hitCelebratePop(trigger: pops)
-                .animation(HITMotion.standard, value: isChecked)
+                .animation(HITMotion.standard, value: isFilled)
                 .frame(width: TaskRowMetrics.checkSize + 2, height: TaskRowMetrics.lineHeight)
                 .offset(y: TaskRowMetrics.checkDrop)
                 .completionDelight(completing: completing)
@@ -440,6 +450,18 @@ struct TaskRowCheckbox: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
+        #if DEBUG || RESPONSE_PROBE
+        .probePress("check", press)
+        #endif
+    }
+
+    private func press() {
+        guard !isChecked else { return action() }
+        _isAnswered.give {
+            action()
+            // Once the work is done: begun before it, the pop would stand still for as long as that takes.
+            if !effects.calmMotion { pops += 1 }
+        }
     }
 }
 

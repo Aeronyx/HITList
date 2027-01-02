@@ -798,9 +798,9 @@ struct UpcomingView: View {
         // Taken before the roll-over: Undo puts a repeating task's reminder and ticked sub-tasks back too, as in
         // every other list (round 32, brief 157). A Flipboard switch under today flips.
         let completed = Flipboard.completion(for: task)
+        CompletionFeedback.shared.taskCompleted()
         let token = withAnimation(HITMotion.quick) { completions.begin(task.id, anchor: task.dueDate) }
         Flipboard.completeRow(task, in: context)
-        CompletionFeedback.shared.taskCompleted()
         Task { await finishCompletion(of: task.id, token: token) }
         showToast(completed)
     }

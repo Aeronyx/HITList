@@ -83,7 +83,7 @@ final class SidebarCountsModel {
     }
 
     func schedule() {
-        debounce.schedule { [weak self] in self?.recompute() }
+        debounce.schedule { [weak self] in TapWatch.shared.piece("counts") { self?.recompute() } }
     }
 
     /// One fetch and one loop. With no `now` given (the app's own calls) it also sleeps to the next moment a count

@@ -1255,12 +1255,8 @@ final class Review188AppTests: XCTestCase {
         try await run(try plan(a, listing(entries)))
         observer.stop()
         print("R188-IMPORT-SAVES \(hints.all.map { $0.map { "\($0.count) keys" } ?? "everything" })")
-        // Round 3, item 6 (`TodoistSaveHintsOnDiskTests`): so on disk too, and for 0.9.21's open import and any new task:
-        // the rows a save inserts are not registered under their permanent ids at didSave, so the hint cannot name
-        // them. The engine's to change (`SyncSaveHints`), not the import's; this says so until it is, then fails.
-        XCTExpectFailure("an insert's save hints 'everything' (the engine's hint, not the import's)") {
-            XCTAssertFalse(hints.all.contains { $0 == nil }, "an import save said 'everything'")
-        }
+        // Round 46: the observer holds the new rows until didSave, which names them (until then every save that made a row said "everything").
+        XCTAssertFalse(hints.all.contains { $0 == nil }, "an import save said 'everything'")
     }
 
     // The speed mend: a batch cut by an error leaves every saved completed task with its Group and labels.
@@ -1638,7 +1634,7 @@ final class TodoistSaveHintsOnDiskTests: XCTestCase {
         for onDisk in [true, false] {
             let m = try await measure(onDisk: onDisk)
             print("188-HINTS \(onDisk ? "on disk" : "in memory"): open import \(m.open); completed import \(m.completed); its Undo \(m.undo); tasks inserted \(m.inserted), not registered at didSave \(m.insertedNotRegistered)")
-            XCTAssertFalse(m.undo.contains("everything"), "Undo names its keys (\(onDisk ? "on disk" : "in memory"))")
+            XCTAssertFalse((m.open + m.completed + m.undo).contains("everything"), "each save names its rows (\(onDisk ? "on disk" : "in memory"))")
         }
     }
 }
