@@ -95,7 +95,8 @@ final class Review248PhoneTests: XCTestCase {
         let stage = try PhoneListStage(tasks: 3)
         self.stage = stage
         let scene = try XCTUnwrap(stage.window.windowScene)
-        func overlay() -> UIWindow? { scene.windows.first { $0 !== stage.window && $0.windowLevel > .normal && $0.windowLevel.rawValue < 10 && !$0.isHidden } }
+        // (The keyboard has windows above the app's as well.)
+        func overlay() -> UIWindow? { scene.windows.first { String(describing: type(of: $0)).contains("PassThrough") && !$0.isHidden } }
         for _ in 0..<5 { DelightStage.shared.play(CompletionCelebration(burst: .goldFireworks, visitor: false), at: CGPoint(x: 120, y: 300)) }
         let above = try XCTUnwrap(overlay(), "a window for them"), layer = try XCTUnwrap(above.rootViewController?.view.layer)
         func bursts() -> [CALayer] { (layer.sublayers ?? []).filter { ($0.sublayers ?? []).contains { $0.animation(forKey: "way") != nil } } }

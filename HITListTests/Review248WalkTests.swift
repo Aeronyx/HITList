@@ -40,7 +40,9 @@ final class Review248WalkTests: XCTestCase {
     }
 
     private func rows(_ stage: MacListStage) -> [(id: UUID, view: NSView)] {
-        (0..<stage.table.numberOfRows).compactMap { row in
+        // With nothing left for today there is no list.
+        guard !stage.views(NSTableView.self).isEmpty else { return [] }
+        return (0..<stage.table.numberOfRows).compactMap { row in
             guard let view = stage.table.rowView(atRow: row, makeIfNecessary: false), view.numberOfColumns > 0, let cell = view.view(atColumn: 0) as? TaskTableCell,
                   case .row(let id)? = cell.line, stage.table.visibleRect.intersects(view.frame) else { return nil }
             return (id, view)
@@ -171,8 +173,9 @@ final class Review248WalkTests: XCTestCase {
     }
 
     func testPressedByChance() async throws {
-        let one = ProcessInfo.processInfo.environment["REVIEW_SEED"].flatMap(UInt64.init)
-        for seed in one.map({ $0...$0 }) ?? UInt64(1)...TestDepth.of(3, whole: 20) {
+        // One of them, with every step told: TEST_RUNNER_REVIEW_SEED=4.
+        let one = ProcessInfo.processInfo.environment["REVIEW_SEED"].flatMap(UInt64.init), first = ProcessInfo.processInfo.environment["REVIEW_FROM"].flatMap(UInt64.init) ?? 1
+        for seed in one.map({ $0...$0 }) ?? first...TestDepth.of(3, whole: 20) {
             try await walk(seed: seed, steps: 45, talks: one != nil)
             try await tearDown()
         }
