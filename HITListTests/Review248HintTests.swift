@@ -310,4 +310,33 @@ final class Review248HintTests: XCTestCase {
         let here = try await device.engine.store.records(), there = await cloud.records().filter { !$0.record.isDeleted && $0.key.type != "Meta" }
         XCTAssertEqual(Set(here.map(\.key)), Set(there.map(\.key)))
     }
+
+    // MARK: Many at once
+
+    /// A backup put back is one save of everything in it. Its hint names each row now, where it said "everything": the brain asks the store for
+    /// so many thousand rows by their ids, in one question.
+    func testThousandsOfRowsInOneSave() async throws {
+        try await start(onDisk: true, hookFirst: true)
+        let count = 7_000
+        try autoreleasepool {
+            let groups = (0..<8).map { Project(name: "Group \($0)", sortOrder: $0) }, labels = (0..<5).map { TaskLabel(name: "label \($0)") }
+            groups.forEach(context.insert)
+            labels.forEach(context.insert)
+            for n in 0..<count { context.insert(TaskItem(title: "Task \(n)", project: groups[n % 8], labels: n % 3 == 0 ? [labels[n % 5]] : [])) }
+            try context.save()
+        }
+        let clock = ContinuousClock()
+        let byHint = await clock.measure { await device.engine.settle() }
+        let status = await device.status
+        let whole = await clock.measure { await device.engine.core.localChanged(nil) }
+        print("REVIEW248 \(count) rows in one save: looked at by their names in \(byHint), everything in \(whole); hold \(String(describing: status.hold)), waiting \(status.waiting)")
+        XCTAssertNil(status.hold)
+        XCTAssertNil(status.lastError)
+        XCTAssertEqual(status.waiting, count + 13)
+        let after = await device.status.waiting
+        XCTAssertEqual(after, status.waiting)
+        try await device.sync()
+        let there = await cloud.records().filter { $0.key.type == "TaskItem" }.count
+        XCTAssertEqual(there, count)
+    }
 }

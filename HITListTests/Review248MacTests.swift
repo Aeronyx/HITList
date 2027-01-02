@@ -217,5 +217,25 @@ final class Review248MacTests: XCTestCase {
         XCTAssertEqual(store.list(list.id)?.task(shared.id)?.isCompleted, true, "and it is")
         withExtendedLifetime(container) {}
     }
+
+    // MARK: The log's line
+
+    /// A spoken task is added once its last words have come, a second or two after Return or the pill; VoiceOver presses a circle with no
+    /// event at all. The last click or key is not their tap, and nothing was late.
+    func testWhatNoClickAskedForJustNowIsNoLateAnswer() throws {
+        let stage = try MacListStage(tasks: 2)
+        self.stage = stage
+        var lines: [String] = []
+        let watch = TapWatch(write: { words, fields in lines.append("\(words) \(fields)") })
+        // Return, as the app itself takes it from its queue, and then nothing for a while.
+        let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: stage.window.windowNumber,
+                                   context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+        NSApp.postEvent(key, atStart: true)
+        _ = NSApp.nextEvent(matching: .keyDown, until: Date().addingTimeInterval(1), inMode: .default, dequeue: true)
+        stage.wait(1.2)
+        TapAnswer.give(.added, watch: watch, {}, then: {})
+        stage.wait(1.6)
+        XCTAssertEqual(lines, [], "nobody waited")
+    }
 }
 #endif
