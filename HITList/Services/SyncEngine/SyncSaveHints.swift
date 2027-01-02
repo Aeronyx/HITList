@@ -128,7 +128,8 @@ final class SyncSaveHintObserver {
     private var tokens: [NSObjectProtocol] = []
     private let center: NotificationCenter
     /// What was taken down at `willSave`, by the context saving, until its `didSave` names it in the hint. A save
-    /// that throws leaves an entry behind; the context's next `willSave` replaces it.
+    /// that throws leaves an entry behind; the context's next `willSave` replaces it, and `takeBack()` lets it go (before macOS and iOS 27 a
+    /// row that somebody holds goes on saying what was refused).
     private let pending = PendingSaves()
 
     private final class PendingSaves: @unchecked Sendable {
@@ -164,6 +165,9 @@ final class SyncSaveHintObserver {
             }
             guard hint.isRelated else { return }
             handler(hint.keys)
+        })
+        tokens.append(center.addObserver(forName: ModelContext.takesBack, object: nil, queue: nil) { note in
+            if let context = note.object as? ModelContext { _ = pending.take(ObjectIdentifier(context)) }
         })
     }
 
