@@ -103,6 +103,31 @@ final class Review248MacTests: XCTestCase {
         XCTAssertEqual(try stored(daily.id, on: stage)?.isCompleted, false)
     }
 
+    /// A Flipboard switch that is today's task, and one that wants three flips: two clicks on its row are one flip, and Undo takes that one back.
+    func testTwoClicksOnASwitchsRowFlipOnce() throws {
+        let stage = try MacListStage(tasks: 2) { context in
+            for target in [1, 3] { _ = try Flipboard.createSwitch(title: "Switch \(target)", rule: .daily, flipTarget: target, overdueBecomesTask: true, in: context) }
+        }
+        self.stage = stage
+        for target in [1, 3] {
+            let one = try task("Switch \(target)", in: stage.context), due = one.dueDate, point = try circle(of: one, on: stage)
+            press(point, on: stage)
+            press(point, on: stage)
+            stage.wait(1.3)
+            let flipped = try XCTUnwrap(stored(one.id, on: stage))
+            XCTAssertEqual(flipped.flipCount, target == 1 ? flipped.flipCount : 1, "one flip of three")
+            if target == 1 {
+                let today = Calendar.current.startOfDay(for: Date())
+                XCTAssertEqual(Calendar.current.dateComponents([.day], from: today, to: Calendar.current.startOfDay(for: try XCTUnwrap(flipped.dueDate))).day, 1, "due again tomorrow, not the day after")
+            }
+            commandZ(on: stage)
+            stage.wait(0.8)
+            let back = try XCTUnwrap(stored(one.id, on: stage))
+            XCTAssertEqual(back.flipCount, 0)
+            XCTAssertEqual(back.dueDate, due)
+        }
+    }
+
     /// The same in the Inbox, whose page has a code of its own, in a Group and in a label's list: two clicks complete once, and Undo on the heels
     /// of a press opens the task again.
     func testTwoClicksInTheOtherLists() throws {
