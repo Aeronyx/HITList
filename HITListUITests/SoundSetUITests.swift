@@ -5,6 +5,12 @@ import XCTest
 final class SoundSetUITests: XCTestCase {
     private var app: XCUIApplication!
 
+    // What the two shots and the two loads are called now. `dev/sounds/guns.py --install` writes these four lines.
+    private let shot = "Pistol"
+    private let whiz = "Silenced"
+    private let load = "Slide"
+    private let pump = "Magazine"
+
     override func setUpWithError() throws {
         continueAfterFailure = false
         app = XCUIApplication()
@@ -27,8 +33,8 @@ final class SoundSetUITests: XCTestCase {
         XCTAssertTrue(completing.waitForExistence(timeout: 5))
         XCTAssertTrue(hitlist.isSelected, "HITList's own sounds are the default")
         XCTAssertFalse(classic.isSelected)
-        says(completing, "Shot")
-        says(adding, "Load")
+        says(completing, shot)
+        says(adding, load)
         says(flipping, "Click")
         snapshot("1 The sound set")
 
@@ -41,17 +47,23 @@ final class SoundSetUITests: XCTestCase {
 
         // One of them by itself: the list of its sounds, and neither set.
         completing.tap()
-        let whiz = app.buttons["Whiz"].firstMatch
-        XCTAssertTrue(whiz.waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Play Whiz"].firstMatch.exists)
-        whiz.tap()
-        says(completing, "Whiz")
-        XCTAssertFalse(hitlist.isSelected || classic.isSelected, "Whiz with Drop is a mix")
+        let other = app.buttons[whiz].firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Play \(whiz)"].firstMatch.exists)
+        other.tap()
+        says(completing, whiz)
+        XCTAssertFalse(hitlist.isSelected || classic.isSelected, "\(whiz) with Drop is a mix")
         snapshot("3 A mix, with the list open")
+        adding.tap()
+        let otherLoad = app.buttons[pump].firstMatch
+        XCTAssertTrue(otherLoad.waitForExistence(timeout: 3))
+        otherLoad.tap()
+        says(adding, pump)
+        XCTAssertTrue(hitlist.isSelected, "\(whiz) and \(pump) are HITList's own as well")
 
         hitlist.tap()
-        says(completing, "Shot")
-        says(adding, "Load")
+        says(completing, shot)
+        says(adding, load)
         flipping.tap()
         let safety = app.buttons["Safety catch"].firstMatch
         XCTAssertTrue(safety.waitForExistence(timeout: 3))

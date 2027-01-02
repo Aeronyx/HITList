@@ -5,11 +5,12 @@ import Foundation
 /// that comes from anywhere else (Siri, the ring, Claude, the share sheet, an import, sync), a sub-task and a switch
 /// make none.
 ///
-/// `HITList/Resources/Sounds/`, 44.1 kHz mono .caf, 5 to 7 dB under the completion's: adding is the smaller of the two
-/// moments, and comes in runs.
-/// `load` 270 ms, the default since 1.0.4 (brief 245): "chk-chk", something small drawn back and let go. `pump` 290 ms, the
-/// same, larger and lower. Both are made by `dev/sounds/make.py`, which says how and why.
-/// `drop` 150 ms, the default of 1.0.3. `tap` 90 ms, drier.
+/// `HITList/Resources/Sounds/`, 44.1 kHz mono .caf:
+/// `load`, the default, and `pump`: two of the four ways of loading a gun that `dev/sounds/guns.py` cuts and layers from
+///   recordings of real ones (brief 250, 1.0.5; George on 1.0.4's, computed ones: "underwater, a bit too quiet, and the clacks
+///   are in the wrong order"). The deep, full clack comes first and the bright one second. 230 to 290 ms, to the ear as loud as
+///   the shot and no louder: adding comes in runs. As with `CompletionSound`, the raw values stay, and the script writes the names.
+/// `drop` 150 ms, the default of 1.0.3. `tap` 90 ms, drier. Both 7 dB under Bubble.
 enum AddSound: String, CaseIterable, Identifiable {
     case load, pump, drop, tap, none
 
@@ -20,8 +21,8 @@ enum AddSound: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .load: "Load"
-        case .pump: "Pump"
+        case .load: "Slide"
+        case .pump: "Magazine"
         case .drop: "Drop"
         case .tap: "Tap"
         case .none: "None"

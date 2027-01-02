@@ -30,7 +30,8 @@ final class AddSoundTests: XCTestCase {
 
     func testLoadUnlessChosenOtherwise() {
         XCTAssertEqual(AddSound.key, "delight.addSound")
-        XCTAssertEqual(AddSound.allCases.map(\.displayName), ["Load", "Pump", "Drop", "Tap", "None"])
+        XCTAssertEqual(AddSound.allCases.map(\.rawValue), ["load", "pump", "drop", "tap", "none"], "what is stored on people's devices")
+        XCTAssertEqual(AddSound.allCases.suffix(3).map(\.displayName), ["Drop", "Tap", "None"], "the gun's two: `SoundSetTests`")
         XCTAssertEqual(AddSound.selected(in: defaults), .load)
         defaults.set("tap", forKey: AddSound.key)
         XCTAssertEqual(AddSound.selected(in: defaults), .tap)
@@ -41,7 +42,7 @@ final class AddSoundTests: XCTestCase {
         XCTAssertEqual(AddSound.selected(in: defaults), .load)
     }
 
-    /// In the bundle, short, and under the completion's: adding is the smaller moment of the two (`SoundSetTests` has the new ones).
+    /// In the bundle, short, and under the completion's: adding is the smaller moment of the two (`SoundSetTests` has the gun's).
     func testBothClassicOnesAreSmallerThanTheCompletions() throws {
         /// Its length, and how loud it is: the energy of all of it, in dB (a click's peak says little).
         func measure(_ url: URL?) throws -> (seconds: Double, loudness: Double) {
