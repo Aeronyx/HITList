@@ -20,6 +20,14 @@ enum WhatsNew {
     }
 
     static let entries: [Entry] = [
+        // 1.0.5 (round 46): George's notes on 1.0.4.
+        Entry(version: "1.0.5", items: [
+            "Completing and adding answer the moment you lift your finger. Holiday fireworks and sounds no longer hold them up.",
+            "iPhone: the Flipboard is at the top left of Inbox, Today and Upcoming. Or hold Today, and its button turns over.",
+            "iPhone: “Undo” and “Added” are back beside the +, with nothing in their way.",
+            "A task labeled @private has a small gray lock at the end of its title, and quick add shows a lock as soon as @private is complete.",
+            "New sounds, cut from recordings of real guns. The shot is quieter than before. Settings → Extras has another of each.",
+        ]),
         // 1.0.4 (round 45): George's notes on 1.0.3, and the reviews it went out without.
         Entry(version: "1.0.4", items: [
             "iPhone: changes from your other devices arrive while HITList is closed. After a bad connection, sync finds its own way back, and Try Now asks at once.",
