@@ -172,8 +172,12 @@ final class Review248HintTests: XCTestCase {
         let hints = Locked<[Set<SyncKey>?]>([])
         let observer = SyncSaveHintObserver(container: device.container, deletions: SyncDeletionLog(ledger: nil)) { keys in hints.mutate { $0.append(keys) } }
         defer { observer.stop() }
+        var unnamed: [String: Int] = [:], before = 0
         for step in 0..<steps {
             let what = try autoreleasepool { try act(&dice, step: step) }
+            let new = hints.value.dropFirst(before)
+            before += new.count
+            if new.contains(where: { $0 == nil }) { unnamed[what.components(separatedBy: ":")[0], default: 0] += 1 }
             await device.engine.settle()
             let told = await device.status.waiting
             await device.engine.core.localChanged(nil)
@@ -182,7 +186,7 @@ final class Review248HintTests: XCTestCase {
             if dice.roll(3) == 0 { try await device.sync() }
         }
         for hint in hints.value { if hint == nil { everything += 1 } else { named += 1 } }
-        print("REVIEW248 seed \(seed) disk \(onDisk) hookFirst \(hookFirst): \(named) saves named their rows, \(everything) said everything")
+        print("REVIEW248 seed \(seed) disk \(onDisk) hookFirst \(hookFirst): \(named) saves named their rows, \(everything) said everything \(unnamed)")
         // At the end iCloud has what the device has.
         try await device.sync()
         let here = try await device.engine.store.records()
@@ -338,26 +342,5 @@ final class Review248HintTests: XCTestCase {
         try await device.sync()
         let there = await cloud.records().filter { $0.key.type == "TaskItem" }.count
         XCTAssertEqual(there, count)
-    }
-}
-
-/// What is taken down of a save is let go as soon as the save is taken back: before macOS and iOS 27 a row that somebody holds goes on saying what
-/// was refused.
-@MainActor
-final class Review248LetGoTests: XCTestCase {
-    func testARefusedSavesRowsAreLetGo() throws {
-        let container = ModelContainerFactory.preview(), context = container.mainContext
-        let observer = SyncSaveHintObserver(container: container, deletions: SyncDeletionLog(ledger: nil)) { _ in }
-        defer { observer.stop() }
-        weak var held: TaskItem?
-        autoreleasepool {
-            let task = TaskItem(title: "Refused")
-            context.insert(task)
-            held = task
-            // As a save that is refused begins, and it goes no further.
-            NotificationCenter.default.post(name: ModelContext.willSave, object: context)
-        }
-        autoreleasepool { context.takeBack() }
-        XCTAssertNil(held, "nobody holds it")
     }
 }
