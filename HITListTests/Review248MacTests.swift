@@ -103,6 +103,55 @@ final class Review248MacTests: XCTestCase {
         XCTAssertEqual(try stored(daily.id, on: stage)?.isCompleted, false)
     }
 
+    /// The same in the Inbox, whose page has a code of its own, in a Group and in a label's list: two clicks complete once, and Undo on the heels
+    /// of a press opens the task again.
+    func testTwoClicksInTheOtherLists() throws {
+        for name in ["Inbox", "Group", "label"] {
+            let container = ModelContainerFactory.preview(), context = container.mainContext, suite = "review-248-\(UUID().uuidString)"
+            for task in try context.fetch(FetchDescriptor<TaskItem>()) { context.delete(task) }
+            let group = Project(name: "Somewhere"), label = TaskLabel(name: "somehow")
+            context.insert(group)
+            context.insert(label)
+            for index in 0..<5 {
+                context.insert(TaskItem(title: "Task \(index)", project: name == "Group" ? group : nil, labels: name == "label" ? [label] : []))
+            }
+            try context.save()
+            let list: SidebarItem = name == "Inbox" ? .inbox : name == "Group" ? .project(group.id) : .label(label.id)
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let popouts = PopoutController(draftDefaults: defaults, center: NotificationCenter(), sharedRows: SharedRows(store: { nil }))
+            let page = HostedMacPage(ListScreen(item: list).popoutHost(popouts, style: .panel).environment(popouts).modelContainer(container))
+            defer { page.close() }
+            EventLoop.wait(0.6)
+            func row(_ title: String) throws -> Int {
+                let id = try task(title, in: context).id
+                return try XCTUnwrap(page.rows.indices.first { index in
+                    HostedMacPage.all(page.rowView(index)).compactMap { $0 as? TaskTableCell }.first?.line == .row(id)
+                }, "\(title) in the \(name)")
+            }
+            func completed(_ title: String) throws -> Bool {
+                try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.title == title })).first).isCompleted
+            }
+            let place = page.place(row: try row("Task 1"), x: 37, y: 19)
+            page.click(place)
+            page.click(place)
+            XCTAssertTrue(try completed("Task 1"), name)
+            EventLoop.wait(1.5)
+            XCTAssertTrue(try completed("Task 1"), name)
+            page.click(row: try row("Task 3"), x: 37, y: 19)
+            XCTAssertTrue(try completed("Task 3"), name)
+            _ = page.window.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                        windowNumber: page.window.windowNumber, context: nil, characters: "z", charactersIgnoringModifiers: "z",
+                                                                        isARepeat: false, keyCode: 6)!)
+            EventLoop.wait(1)
+            XCTAssertFalse(try completed("Task 3"), "\(name): Undo")
+            XCTAssertEqual(try context.fetchCount(FetchDescriptor<TaskItem>()), 5)
+            Self.kept.append(container)
+        }
+    }
+
+    private static var kept: [ModelContainer] = []
+
     /// Six circles one right after the other, and Undo: each is completed, and each is open again.
     func testSixInARowAndUndo() throws {
         let stage = try MacListStage(tasks: 8)
