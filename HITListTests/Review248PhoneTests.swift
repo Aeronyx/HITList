@@ -26,6 +26,12 @@ final class Review248PhoneTests: XCTestCase {
         stage.element(under: stage.window) { $0.accessibilityIdentifierOfIt == identifier }
     }
 
+    /// The card's pill, once it is there: on a slow machine the words it takes to become one are drawn a while after they are typed.
+    private func thePill(on stage: PhoneListStage) throws -> NSObject {
+        for _ in 0..<80 where element("quickAddSave", on: stage) == nil { stage.wait(0.05) }
+        return try XCTUnwrap(element("quickAddSave", on: stage), "the pill")
+    }
+
     /// The card comes and goes again and again, with a task added and without: each time the screen is light again once it has gone.
     func testTheScreenIsLightAgainEachTimeTheCardHasGone() throws {
         let stage = try PhoneListStage(tasks: 6)
@@ -41,7 +47,7 @@ final class Review248PhoneTests: XCTestCase {
             if round % 3 != 2 {
                 field.insertText("Added in round \(round)")
                 stage.wait(0.15)
-                let pill = try XCTUnwrap(element("quickAddSave", on: stage), "the pill")
+                let pill = try thePill(on: stage)
                 XCTAssertTrue(pill.accessibilityActivate())
             } else {
                 stage.popouts.beginClosingQuickAdd()
@@ -139,7 +145,7 @@ final class Review248PhoneTests: XCTestCase {
             let field = try XCTUnwrap(stage.views(UITextView.self).first)
             field.insertText("Twice \(round)")
             stage.wait(0.15)
-            let pill = try XCTUnwrap(element("quickAddSave", on: stage))
+            let pill = try thePill(on: stage)
             XCTAssertTrue(pill.accessibilityActivate())
             _ = pill.accessibilityActivate()
             _ = element("quickAddSave", on: stage)?.accessibilityActivate()

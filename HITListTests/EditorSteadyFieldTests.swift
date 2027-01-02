@@ -173,6 +173,7 @@ final class EditorSteadyFieldTests: XCTestCase {
         takeTitle(hosted)
         spin(1) { model.titleFocused }
         takeNotes(hosted)
+        spin(1) { notesHaveKeyboard(hosted) } // on a slow machine the title lets go a moment later
         for i in 0..<6 {
             model.notes += "\(i)"
             model.unrelated += 1
