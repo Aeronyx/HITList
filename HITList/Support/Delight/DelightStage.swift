@@ -47,23 +47,14 @@ struct DelightStageModel {
         bursts.removeAll { $0.end <= now }
         if let end = visitorEnd, end <= now { visitorStart = nil }
     }
-
-    /// Draws everything on stage at `now`.
-    func draw(in context: GraphicsContext, size: CGSize, now: Date) {
-        for burst in bursts {
-            burst.field.draw(at: now.timeIntervalSince(burst.start), origin: burst.origin, in: context)
-        }
-        if let visitorStart {
-            RareVisitor.draw(at: now.timeIntervalSince(visitorStart), width: size.width, cruise: visitorCruise, in: context)
-        }
-    }
 }
 
 /// Plays completion celebrations in a transparent overlay above the app's window: a pass-through
 /// `UIWindow` on iPhone, a mouse-transparent child panel on the Mac. The overlay exists only while
 /// something is playing, so it never sits over the app otherwise, and it never takes a tap or a click.
 /// Being above the window rather than in the row, a burst outlives the row's collapse and can spill
-/// over its neighbors and the board's card edges.
+/// over its neighbors and the board's card edges. The bursts are layers that Core Animation plays (`BurstLayer`); the rare
+/// visitor, a pixel drawing with a frame of its own at each moment, is drawn by `DelightStageView`.
 @MainActor
 @Observable
 final class DelightStage {
@@ -80,17 +71,19 @@ final class DelightStage {
         guard celebration != .none else { return }
         let now = Date.now
         model.prune(now: now)
-        if let kind = celebration.burst {
-            seed &+= 0x9E37_79B9
-            model.add(ParticleField(kind: kind, seed: seed), at: origin, now: now)
-            Self.log.debug("Holiday burst: \(kind.rawValue, privacy: .public)")
-        }
         if celebration.visitor {
             model.launchVisitor(now: now, cruise: overlay.visitorCruise)
             Self.log.info("The rare visitor is crossing")
         }
-        guard !model.isIdle else { return }
+        guard celebration.burst != nil || !model.isIdle else { return }
         overlay.show(stage: self)
+        if let kind = celebration.burst {
+            seed &+= 0x9E37_79B9
+            let field = ParticleField(kind: kind, seed: seed)
+            model.add(field, at: origin, now: now)
+            overlay.play(field, at: origin)
+            Self.log.debug("Holiday burst: \(kind.rawValue, privacy: .public)")
+        }
         scheduleCleanup()
     }
 
@@ -107,19 +100,42 @@ final class DelightStage {
     }
 }
 
-/// The overlay's content: one Canvas redrawn every frame while anything is on stage.
+/// The rare visitor on its way across: one Canvas redrawn every frame, and nothing at all without one.
 struct DelightStageView: View {
     let stage: DelightStage
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: stage.model.isIdle)) { timeline in
-            Canvas { context, size in
-                stage.model.draw(in: context, size: size, now: timeline.date)
+        ZStack {
+            if let start = stage.model.visitorStart {
+                TimelineView(.animation) { timeline in
+                    Canvas { context, size in
+                        RareVisitor.draw(at: timeline.date.timeIntervalSince(start), width: size.width, cruise: stage.model.visitorCruise, in: context)
+                    }
+                }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// The bursts in an overlay's layer: no more than the stage keeps (`DelightStageModel.maxBursts`), the oldest going first.
+@MainActor
+struct BurstLayers {
+    private var layers: [CALayer] = []
+
+    mutating func play(_ field: ParticleField, at origin: CGPoint, in layer: CALayer, scale: CGFloat) {
+        let burst = BurstLayer.make(field, at: origin, scale: scale)
+        layer.addSublayer(burst)
+        layers.append(burst)
+        if layers.count > DelightStageModel.maxBursts { layers.removeFirst().removeFromSuperlayer() }
+    }
+
+    mutating func clear() {
+        layers.forEach { $0.removeFromSuperlayer() }
+        layers = []
     }
 }
 
@@ -138,6 +154,7 @@ private final class OverlayHostingController: UIHostingController<DelightStageVi
 @MainActor
 private final class DelightOverlay {
     private var window: UIWindow?
+    private var bursts = BurstLayers()
 
     /// Just under the status bar and the Dynamic Island, above the screen's title.
     var visitorCruise: CGFloat {
@@ -166,8 +183,14 @@ private final class DelightOverlay {
         window?.isHidden = false
     }
 
+    func play(_ field: ParticleField, at origin: CGPoint) {
+        guard let window, let view = window.rootViewController?.view else { return }
+        bursts.play(field, at: origin, in: view.layer, scale: window.screen.scale)
+    }
+
     func hide() {
         window?.isHidden = true
+        bursts.clear()
     }
 }
 #else
@@ -181,6 +204,7 @@ final class OverlayPanel: NSPanel {
 final class DelightOverlay {
     private(set) var panel: OverlayPanel?
     private weak var parent: NSWindow?
+    private var bursts = BurstLayers()
 
     /// Just below the toolbar (the content view runs under the title bar).
     var visitorCruise: CGFloat {
@@ -215,7 +239,13 @@ final class DelightOverlay {
         panel.orderFront(nil)
     }
 
+    func play(_ field: ParticleField, at origin: CGPoint) {
+        guard let panel, let layer = panel.contentView?.layer else { return }
+        bursts.play(field, at: origin, in: layer, scale: panel.backingScaleFactor)
+    }
+
     func hide() {
+        bursts.clear()
         guard let panel else { return }
         parent?.removeChildWindow(panel)
         parent = nil
@@ -231,11 +261,20 @@ final class DelightOverlay {
         panel.ignoresMouseEvents = true
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle, .transient]
+        let ground = Ground()
+        ground.wantsLayer = true
         let hosting = NSHostingView(rootView: DelightStageView(stage: stage))
         // The panel follows the app window; the overlay must not size it (or the app window) to fit.
         hosting.sizingOptions = []
-        panel.contentView = hosting
+        hosting.autoresizingMask = [.width, .height]
+        ground.addSubview(hosting)
+        panel.contentView = ground
         return panel
+    }
+
+    /// Counts from its top left, as SwiftUI's `.global` space does.
+    private final class Ground: NSView {
+        override var isFlipped: Bool { true }
     }
 }
 #endif

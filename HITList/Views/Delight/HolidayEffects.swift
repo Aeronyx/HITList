@@ -2,7 +2,7 @@ import SwiftUI
 import HITListCore
 
 /// The particle burst a completed task gets during a holiday's window (brief 44). Each is under 1.2 s and
-/// 60 particles, starts at the checkbox and is drawn by `DelightStageView` in an overlay above the window,
+/// 60 particles, starts at the checkbox and is played by `BurstLayer` in an overlay above the window,
 /// so it outlives the row (which collapses after ~0.5 s) and never takes a tap.
 enum HolidayBurstKind: String, CaseIterable, Equatable {
     /// Christmas: a puff of snow dust that drifts down.
@@ -39,7 +39,6 @@ enum HolidayBurstKind: String, CaseIterable, Equatable {
         }
     }
 
-    // Static so drawing a frame never builds an array.
     private static let snowColors = [Color(hex: "#FFFFFF"), Color(hex: "#DDEBFF"), Color(hex: "#B9D3FF")]
     private static let starsAndStripes = [Color(hex: "#FF5A5F"), Color(hex: "#F5F7FF"), Color(hex: "#5B8CFF")]
     private static let gold = [Color(hex: "#F6C453"), Color(hex: "#E8ECF5"), Color(hex: "#B794F6")]
@@ -239,31 +238,6 @@ struct ParticleField: Equatable {
                 return HolidayParticle(shape: .spark, color: r.int(3), delay: r.in(0...0.05), life: r.in(0.6...0.75),
                                        start: .zero, velocity: CGVector(dx: cos(a) * v, dy: sin(a) * v), drag: 3,
                                        gravity: 0, size: r.in(1.8...2.4))
-            }
-        }
-    }
-
-    // MARK: - Drawing
-
-    /// Draws the burst `time` seconds in, centered on `origin`. Called every frame: static paths, value-type
-    /// contexts, no arrays built.
-    func draw(at time: TimeInterval, origin: CGPoint, in context: GraphicsContext) {
-        let palette = kind.palette
-        for p in particles {
-            let s = state(of: p, at: time)
-            guard s.opacity > 0.01, s.scale.width > 0, s.scale.height > 0 else { continue }
-            var c = context
-            c.opacity = s.opacity
-            c.translateBy(x: origin.x + s.offset.x, y: origin.y + s.offset.y)
-            c.rotate(by: .radians(s.angle))
-            c.scaleBy(x: s.scale.width, y: s.scale.height)
-            let color = palette[p.color % palette.count]
-            switch p.shape {
-            case .pumpkin:
-                c.fill(ParticlePaths.pumpkin, with: .color(color))
-                c.fill(ParticlePaths.pumpkinStem, with: .color(palette[2]))
-            default:
-                c.fill(ParticlePaths.path(for: p.shape), with: .color(color))
             }
         }
     }
