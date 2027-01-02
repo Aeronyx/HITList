@@ -241,9 +241,11 @@ slider for the brightness, the hex value to type or paste, and the Group, label 
   (`ColorWheelTests.FirstMouse`): the app is never in front there, and AppKit then gives a click to buttons only.
 
 ## Sounds (`HITList/Support/Delight/`, `dev/sounds/`)
-`SoundSet` names the two pairs, `CompletionSound` and `AddSound` the sounds. A new one is drawn by `dev/sounds/make.py`, measured by
-`measure.py` against the ones there are, and asked of `hear.swift` what a trained ear calls it: at the same LUFS a wide sound is twice as
-loud to the ear as a narrow one, so go by the sone. A screen test that would make a sound passes `-muteSounds YES`.
+`SoundSet` names the two pairs, `CompletionSound` and `AddSound` the sounds. The gun's four are two shots and two loads of the eight that
+`dev/sounds/guns.py` cuts from recordings (`dev/sounds/recordings/`, CC0); `--install <two shots> <two loads>` puts others in, with their
+names. A new sound is measured by `measure.py` against the ones there are, and `hear.swift` says what a trained ear calls it: at the same
+LUFS a wide sound is twice as loud to the ear as a narrow one and a dull one drowns in a room, so go by the sone in a room. A screen test
+that would make a sound passes `-muteSounds YES`.
 
 ## Popouts (`HITList/Views/Popouts/`)
 There is no detail column: tasks are added and opened in two popouts, presented by the one

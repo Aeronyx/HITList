@@ -50,7 +50,7 @@ final class CompletionSoundTests: XCTestCase {
         XCTAssertEqual(CompletionSound.builtIns.map(\.rawValue), ["shot", "whiz", "bubble", "swish"])
         for sound in CompletionSound.builtIns {
             let url = try XCTUnwrap(sound.bundleURL, "\(sound.rawValue).caf missing from the bundle")
-            XCTAssertLessThanOrEqual(try CustomSoundStore.duration(of: url), 0.4)
+            XCTAssertLessThanOrEqual(try CustomSoundStore.duration(of: url), 0.45)
         }
         XCTAssertNil(CompletionSound.custom.bundleURL)
         XCTAssertNil(CompletionSound.none.bundleURL)
