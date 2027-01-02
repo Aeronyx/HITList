@@ -316,6 +316,33 @@ final class Review248HintTests: XCTestCase {
         XCTAssertEqual(Set(here.map(\.key)), Set(there.map(\.key)))
     }
 
+    /// Somebody who hears of a save after the hints do makes a row, and another was made and deleted in the same save: one too many taken down hid
+    /// the one too few. The hint then says "everything". (HITList has nobody like that: `DayAnchoring` comes first, and only dates tasks.)
+    func testARowMadeByALaterListenerIsNotLeftOut() throws {
+        let container = ModelContainerFactory.preview(), context = container.mainContext
+        let hints = Locked<[Set<SyncKey>?]>([])
+        let observer = SyncSaveHintObserver(container: container, deletions: SyncDeletionLog(ledger: nil)) { keys in hints.mutate { $0.append(keys) } }
+        defer { observer.stop() }
+        var isAsked = true
+        let later = NotificationCenter.default.addObserver(forName: ModelContext.willSave, object: context, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                guard isAsked else { return }
+                isAsked = false
+                context.insert(TaskItem(title: "More"))
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(later) }
+        let gone = TaskItem(title: "Gone")
+        context.insert(gone)
+        context.insert(TaskItem(title: "New"))
+        context.delete(gone)
+        try context.save()
+        let here = Set(try context.fetch(FetchDescriptor<TaskItem>()).map { SyncSchema.key(SyncSchema.taskItem, id: $0.id) })
+        XCTAssertEqual(here.count, 2)
+        for hint in hints.value where hint != nil { XCTAssertTrue(hint!.isSuperset(of: here), "nothing is left out") }
+        XCTAssertFalse(hints.value.isEmpty)
+    }
+
     // MARK: Many at once
 
     /// A backup put back is one save of everything in it. Its hint names each row now, where it said "everything": the brain asks the store for

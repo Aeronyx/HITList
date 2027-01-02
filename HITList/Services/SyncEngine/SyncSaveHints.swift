@@ -83,8 +83,9 @@ enum SyncSaveHints {
             keys.formUnion(named)
         }
         if let written {
-            // More new rows than were taken down is a doubt: somebody who heard of the save later made one.
-            guard inserted.count <= written.inserted.count else { return .everything }
+            // Another number of new rows than was taken down is a doubt: somebody who heard of the save later made one. (Nobody may put one new
+            // row in the place of another there: that no number tells.)
+            guard inserted.count == written.inserted.count else { return .everything }
             if !inserted.isEmpty { keys.formUnion(written.inserted) }
             for id in updated {
                 if let key = written.changed[id] {
@@ -135,7 +136,7 @@ enum SyncSaveHints {
     /// brain read and compared the whole store first, half a second at 5,000 tasks, before the task was on its way (round 46).
     static func writtenKeys(in context: ModelContext) -> Written {
         var written = Written()
-        for model in context.insertedModelsArray {
+        for model in context.insertedModelsArray where !model.isDeleted { // one made and deleted in the same save is no row
             if let row = model as? any SyncMappedModel { written.inserted.insert(key(of: row)) }
         }
         for model in context.changedModelsArray {
